@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
-import '../services/push_service.dart';
 
 class SupportChatScreen extends StatefulWidget {
   const SupportChatScreen({super.key});
@@ -102,12 +101,6 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
       'unread_count': FieldValue.increment(1), 
       'last_sender': _myPhone,
     });
-
-    try {
-      await PushService.sendPushToAdmins('Новое сообщение от клиента', text);
-    } catch (e) {
-      debugPrint('Push send failed: $e');
-    }
   }
 
   String _getDateSeparatorText(DateTime date) {

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../services/push_service.dart';
 
 class ClientOrderDetailsScreen extends StatefulWidget {
   final QueryDocumentSnapshot order;
@@ -269,12 +268,6 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                             'selected_option_index': _selectedOption,
                             'has_unread_update': true,
                           });
-                          
-                          // ОТПРАВКА ПУША АДМИНУ
-                          PushService.sendPushToAdmins(
-                            'Ремонт согласован!',
-                            'Клиент ${widget.data['client_name']} согласился на ремонт: ${selectedOpt['description']} за ${selectedOpt['price']} TMT.',
-                          );
 
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ремонт согласован!'), backgroundColor: Colors.green));
@@ -290,13 +283,11 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         style: OutlinedButton.styleFrom(foregroundColor: Colors.red, padding: const EdgeInsets.symmetric(vertical: 16), side: const BorderSide(color: Colors.red), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                         onPressed: () async {
                           setState(() => _isLoading = true);
-                          await widget.order.reference.update({'status': 'canceled', 'has_unread_update': true});
-                          
-                          // ОТПРАВКА ПУША АДМИНУ ОБ ОТМЕНЕ
-                          PushService.sendPushToAdmins(
-                            'Отказ от ремонта',
-                            'Клиент ${widget.data['client_name']} отменил заявку на ${widget.data['device_type']}.',
-                          );
+                          await widget.order.reference.update({
+                            'status': 'canceled',
+                            'canceled_by': 'client',
+                            'has_unread_update': true,
+                          });
 
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Заказ отменен')));

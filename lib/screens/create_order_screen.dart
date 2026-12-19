@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'support_chat_screen.dart';
-import '../services/push_service.dart';
 
 class CreateOrderScreen extends StatefulWidget {
   const CreateOrderScreen({super.key});
@@ -127,12 +126,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         'created_at': FieldValue.serverTimestamp(),
         'has_unread_update': false,
       });
-
-      // Отправляем PUSH-уведомление администраторам
-      PushService.sendPushToAdmins(
-        'Новая заявка!', 
-        'Клиент $clientName сдал устройство "$_selectedDeviceType" в ремонт.'
-      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
