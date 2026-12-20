@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/debt_helper.dart';
 import 'client_order_details_screen.dart'; 
 
 class MyOrdersScreen extends StatefulWidget {
@@ -121,7 +122,15 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                     final order = docs[index];
                     final data = order.data() as Map<String, dynamic>;
                     final status = data['status'] ?? '';
-                    final style = _getStatusStyle(status, isDark);
+                    final bool isJustDelayed = data['is_just_delayed'] == true;
+                    final double debtAmount = getOrderDebt(data);
+                    final style = (status == 'completed' && isJustDelayed)
+                        ? {
+                            'color': Colors.orange,
+                            'icon': Icons.redo_rounded,
+                            'text': 'Перенесён'
+                          }
+                        : _getStatusStyle(status, isDark);
 
                     return Card(
                       elevation: 1,
@@ -129,7 +138,12 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                       color: Theme.of(context).cardColor,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(color: isDark ? Colors.grey[800]! : Colors.transparent)
+                        side: BorderSide(
+                          color: debtAmount > 0
+                              ? Colors.red.withOpacity(0.6)
+                              : (isDark ? Colors.grey[800]! : Colors.transparent),
+                          width: debtAmount > 0 ? 1.5 : 1,
+                        ),
                       ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(16),
@@ -175,7 +189,16 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                 children: [
                                   Text(style['text'], style: TextStyle(color: style['color'], fontWeight: FontWeight.bold, fontSize: 12)),
                                   const SizedBox(height: 4),
-                                  if (data.containsKey('price'))
+                                  if (debtAmount > 0)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(color: Colors.red[700], borderRadius: BorderRadius.circular(6)),
+                                      child: Text(
+                                        'Долг: ${formatOrderAmount(debtAmount)} TMT',
+                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                                      ),
+                                    )
+                                  else if (!isJustDelayed && data['price'] != null && data['price'].toString().trim().isNotEmpty)
                                     Text('${data['price']} TMT', style: TextStyle(fontWeight: FontWeight.w900, color: isDark ? Colors.white : Colors.black87)),
                                 ],
                               ),

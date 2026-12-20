@@ -7,6 +7,7 @@ import 'my_orders_screen.dart';
 import 'bonus_history_screen.dart';
 import '../login_screen.dart'; 
 import '../main.dart'; // Подключаем main.dart для доступа к themeNotifier
+import '../utils/debt_helper.dart';
 
 class ProfileScreen extends StatefulWidget {
   final String phone;
@@ -526,6 +527,81 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+
+              // БАННЕР НЕЗАКРЫТОГО ДОЛГА (если есть заказы с долгом > 0)
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('orders')
+                    .where('phone', isEqualTo: widget.phone)
+                    .snapshots(),
+                builder: (context, debtSnap) {
+                  if (!debtSnap.hasData) return const SizedBox.shrink();
+                  double totalDebt = 0;
+                  int debtCount = 0;
+                  for (final d in debtSnap.data!.docs) {
+                    final dMap = d.data() as Map<String, dynamic>;
+                    if (dMap['status'] != 'completed') continue;
+                    final val = getOrderDebt(dMap);
+                    if (val > 0) {
+                      totalDebt += val;
+                      debtCount++;
+                    }
+                  }
+                  if (totalDebt <= 0) return const SizedBox.shrink();
+
+                  return GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const MyOrdersScreen()),
+                    ),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.red[900]?.withOpacity(0.4)
+                            : Colors.red[50],
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.red, width: 1.5),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.money_off_csred,
+                              color: Colors.red, size: 28),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Незакрытый долг: ${formatOrderAmount(totalDebt)} TMT',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    color: isDark
+                                        ? Colors.red[200]
+                                        : Colors.red[800],
+                                  ),
+                                ),
+                                Text(
+                                  'Заказов с долгом: $debtCount • Нажмите для деталей',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.red[700],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right, color: Colors.red),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
 
               // PUNCH-КАРТА (ГЕЙМИФИКАЦИЯ)
               _buildPunchCard(cartridgeRefills, isDark),

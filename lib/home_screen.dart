@@ -20,6 +20,7 @@ import 'screens/reviews_screen.dart';
 import 'screens/about_screen.dart'; 
 import 'screens/contacts_screen.dart'; 
 import 'screens/faq_screen.dart'; 
+import 'utils/debt_helper.dart';
 
 const String CURRENT_APP_VERSION = "1.0.0";
 
@@ -854,15 +855,101 @@ class _HomeScreenState extends State<HomeScreen> {
                 stream: FirebaseFirestore.instance.collection('orders').where('phone', isEqualTo: _phone).where('status', whereIn: ['new', 'awaiting_approval', 'in_progress', 'completed']).snapshots(),
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) return const SizedBox.shrink(); 
+
+                  // Считаем незакрытый долг по всем завершённым заказам клиента
+                  double totalClientDebt = 0;
+                  int debtOrdersCount = 0;
+                  for (final doc in snapshot.data!.docs) {
+                    final d = doc.data() as Map<String, dynamic>;
+                    if (d['status'] == 'completed') {
+                      final debt = getOrderDebt(d);
+                      if (debt > 0) {
+                        totalClientDebt += debt;
+                        debtOrdersCount++;
+                      }
+                    }
+                  }
+
                   final docs = snapshot.data!.docs.where((doc) {
                     final data = doc.data() as Map<String, dynamic>;
-                    if (data['status'] == 'completed' && data['is_reviewed'] == true) return false;
+                    if (data['status'] == 'completed' &&
+                        (data['is_reviewed'] == true ||
+                            data['is_just_delayed'] == true)) {
+                      return false;
+                    }
                     return true;
                   }).toList();
-                  if (docs.isEmpty) return const SizedBox.shrink();
+                  if (docs.isEmpty && totalClientDebt <= 0) {
+                    return const SizedBox.shrink();
+                  }
 
                   return Column(
-                    children: docs.map((doc) {
+                    children: [
+                      if (totalClientDebt > 0)
+                        GestureDetector(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const MyOrdersScreen()),
+                          ),
+                          child: Container(
+                            margin: const EdgeInsets.only(
+                                left: 16, right: 16, top: 16),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Colors.red[800]!, Colors.red[600]!],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.red.withOpacity(0.25),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                const CircleAvatar(
+                                  backgroundColor: Colors.white24,
+                                  child: Icon(Icons.warning_amber_rounded,
+                                      color: Colors.white),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Незакрытый долг',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${formatOrderAmount(totalClientDebt)} TMT (заказов: $debtOrdersCount)',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right,
+                                    color: Colors.white),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ...docs.map((doc) {
                       final data = doc.data() as Map<String, dynamic>;
                       String status = data['status'] ?? 'new';
                       final statusInfo = _getStatusInfo(status);
@@ -912,6 +999,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       );
                     }).toList(),
+                    ],
                   );
                 },
               ),

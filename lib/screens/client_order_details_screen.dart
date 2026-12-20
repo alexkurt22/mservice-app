@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../utils/debt_helper.dart';
+import '../widgets/drive_media_widgets.dart';
 
 class ClientOrderDetailsScreen extends StatefulWidget {
   final QueryDocumentSnapshot order;
@@ -262,6 +264,36 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                       color: isDark ? Colors.green[400] : Colors.green)),
             ],
           ),
+          if (getOrderDebt(data) > 0) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Оплачено:',
+                    style: TextStyle(
+                        color: isDark ? Colors.grey[400] : Colors.grey)),
+                Text(
+                    '${formatOrderAmount(parseOrderAmount(data['paid_amount_num'] ?? data['paid_amount']))} TMT',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('ОСТАТОК ДОЛГА:',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, color: Colors.red)),
+                Text('${formatOrderAmount(getOrderDebt(data))} TMT',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 16,
+                        color: Colors.red)),
+              ],
+            ),
+          ],
           const SizedBox(height: 24),
           Container(
             padding: const EdgeInsets.all(12),
@@ -309,6 +341,12 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                   : widget.data;
 
           final status = data['status'] ?? 'unknown';
+          final bool isJustDelayed = data['is_just_delayed'] == true;
+          final double debtAmount = getOrderDebt(data);
+          final String address = (data['address'] ?? '').toString().trim();
+          final String driveFileId =
+              (data['drive_file_id'] ?? '').toString().trim();
+          final String mediaStatus = (data['media_status'] ?? '').toString();
           final options = data.containsKey('options')
               ? data['options'] as List<dynamic>?
               : null;
@@ -372,10 +410,79 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                                 fontSize: 16,
                                 color:
                                     isDark ? Colors.white : Colors.black87)),
+                        if (address.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              const Icon(Icons.location_on_outlined,
+                                  size: 16, color: Colors.grey),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  address,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.blueGrey[700],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (driveFileId.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          DriveImageWidget(
+                            fileId: driveFileId,
+                            width: double.infinity,
+                            height: 180,
+                            fit: BoxFit.cover,
+                            thumbnail: true,
+                          ),
+                        ] else if (mediaStatus == 'uploading' ||
+                            mediaStatus == 'error') ...[
+                          const SizedBox(height: 14),
+                          MediaUploadStatusBox(
+                            status: mediaStatus,
+                            fileName: data['file_name']?.toString(),
+                            errorText: data['media_error']?.toString(),
+                            isDark: isDark,
+                          ),
+                        ],
                       ],
                     ),
                   ),
                 ),
+                if (debtAmount > 0) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.red[900]?.withOpacity(0.4)
+                          : Colors.red[50],
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.red, width: 1.5),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            color: Colors.red, size: 28),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'По этому заказу есть незакрытый долг: ${formatOrderAmount(debtAmount)} TMT',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.red[200] : Colors.red[800],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
 
                 // 1.5 СТАТУС "НОВЫЙ" — ЕДИНСТВЕННЫЙ СТАТУС, ГДЕ КЛИЕНТ МОЖЕТ САМ ОТМЕНИТЬ ЗАЯВКУ
@@ -573,7 +680,37 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         ],
                       ),
                     ),
-                  if (status == 'completed') _buildReceiptCard(data, isDark),
+                  if (status == 'completed' && isJustDelayed)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.orange[900]?.withOpacity(0.3)
+                            : Colors.orange[50],
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.orange[300]!),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.redo_rounded,
+                              color: isDark ? Colors.orange[300] : Colors.orange),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Заказ перенесён — создана новая заявка на дальнейшие работы.',
+                              style: TextStyle(
+                                color: isDark
+                                    ? Colors.orange[200]
+                                    : Colors.orange[900],
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (status == 'completed')
+                    _buildReceiptCard(data, isDark),
                 ],
 
                 // 5. БЛОК ОТМЕНЕНО
