@@ -129,11 +129,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[600]),
                       onPressed: () async {
-                        final recipientPhone = phoneController.text.trim();
+                        final rawPhone = phoneController.text.trim().replaceAll(RegExp(r'\s+'), '');
+                        String digits = rawPhone.replaceAll(RegExp(r'\D'), '');
+                        if (digits.length == 11 && digits.startsWith('993')) {
+                          digits = digits.substring(3);
+                        } else if (digits.length == 9 && digits.startsWith('8')) {
+                          digits = digits.substring(1);
+                        }
+                        final isValidPhone = RegExp(r'^(6[0-5]|7[0-2])\d{6}$').hasMatch(digits);
+                        final recipientPhone = '+993$digits';
                         final amount = int.tryParse(amountController.text.trim()) ?? 0;
 
-                        if (recipientPhone.length < 8 || amount <= 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Проверьте номер и сумму'), backgroundColor: Colors.red));
+                        if (!isValidPhone || amount <= 0) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Проверьте номер (+993 + 60–65, 70–72) и сумму'), backgroundColor: Colors.red));
                           return;
                         }
                         if (amount > currentBalance) {

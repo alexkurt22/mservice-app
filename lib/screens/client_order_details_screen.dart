@@ -5,10 +5,12 @@ class ClientOrderDetailsScreen extends StatefulWidget {
   final QueryDocumentSnapshot order;
   final Map<String, dynamic> data;
 
-  const ClientOrderDetailsScreen({super.key, required this.order, required this.data});
+  const ClientOrderDetailsScreen(
+      {super.key, required this.order, required this.data});
 
   @override
-  State<ClientOrderDetailsScreen> createState() => _ClientOrderDetailsScreenState();
+  State<ClientOrderDetailsScreen> createState() =>
+      _ClientOrderDetailsScreenState();
 }
 
 class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
@@ -24,6 +26,64 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     return '$d.$m.$y в $h:$min';
   }
 
+  Future<void> _confirmCancelNewOrder() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Theme.of(context).cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Отменить заявку?',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: isDark ? Colors.white : Colors.black87,
+          ),
+        ),
+        content: Text(
+          'Вы уверены, что хотите отменить эту заявку? Отмена доступна только пока заказ находится в статусе «Новый».',
+          style: TextStyle(color: isDark ? Colors.white70 : Colors.black87),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Нет', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red[700]),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Да, отменить',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() => _isLoading = true);
+    try {
+      await widget.order.reference.update({
+        'status': 'canceled',
+        'canceled_by': 'client',
+        'has_unread_update': true,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Заявка отменена')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ошибка отмены: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   Widget _buildHistoryBlock(Map<String, dynamic> data, bool isDark) {
     final history = data['history'] as List<dynamic>?;
     if (history == null || history.isEmpty) return const SizedBox.shrink();
@@ -31,7 +91,11 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('История предложений:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white70 : Colors.blueGrey)),
+        Text('История предложений:',
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: isDark ? Colors.white70 : Colors.blueGrey)),
         const SizedBox(height: 8),
         ...history.asMap().entries.map((entry) {
           int round = entry.key + 1;
@@ -39,16 +103,29 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: isDark ? Colors.grey[800] : Colors.grey.shade100, borderRadius: BorderRadius.circular(8)),
+            decoration: BoxDecoration(
+                color: isDark ? Colors.grey[800] : Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(8)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Раунд $round (Отклонено)', style: TextStyle(color: Colors.red[400], fontWeight: FontWeight.bold, fontSize: 12)),
+                Text('Раунд $round (Устарело / Отклонено)',
+                    style: TextStyle(
+                        color: Colors.red[400],
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12)),
                 const SizedBox(height: 6),
-                ...oldOptions.map((opt) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('${opt['description']} — ${opt['price']} TMT', style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey, decoration: TextDecoration.lineThrough, fontSize: 13)),
-                )).toList(),
+                ...oldOptions
+                    .map((opt) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                              '${opt['description']} — ${opt['price']} TMT',
+                              style: TextStyle(
+                                  color: isDark ? Colors.grey[400] : Colors.grey,
+                                  decoration: TextDecoration.lineThrough,
+                                  fontSize: 13)),
+                        ))
+                    .toList(),
               ],
             ),
           );
@@ -59,9 +136,9 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
   }
 
   // --- УМНЫЙ ЭЛЕКТРОННЫЙ ЧЕК И ГАРАНТИЯ ---
-  Widget _buildReceiptCard(bool isDark) {
-    Timestamp? completedAtTs = widget.data['completed_at'] as Timestamp?;
-    
+  Widget _buildReceiptCard(Map<String, dynamic> data, bool isDark) {
+    Timestamp? completedAtTs = data['completed_at'] as Timestamp?;
+
     String dateStr = 'Дата не указана';
     String warrantyText = 'Ожидание выдачи...';
     Color warrantyColor = Colors.orange;
@@ -70,17 +147,18 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     if (completedAtTs != null) {
       DateTime completedDate = completedAtTs.toDate();
       dateStr = _formatDate(completedDate);
-      
-      DateTime expiryDate = completedDate.add(const Duration(days: 30)); 
+
+      DateTime expiryDate = completedDate.add(const Duration(days: 30));
       DateTime now = DateTime.now();
-      
+
       if (now.isAfter(expiryDate)) {
         warrantyText = 'Гарантийный период завершён';
         warrantyColor = Colors.grey;
         warrantyIcon = Icons.gpp_bad;
       } else {
         int daysLeft = expiryDate.difference(now).inDays;
-        String daysStr = daysLeft > 0 ? 'Осталось дней: $daysLeft' : 'Истекает сегодня!';
+        String daysStr =
+            daysLeft > 0 ? 'Осталось дней: $daysLeft' : 'Истекает сегодня!';
         warrantyText = 'Гарантия активна\n$daysStr';
         warrantyColor = Colors.green;
         warrantyIcon = Icons.verified_user;
@@ -92,32 +170,57 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? Colors.grey[800]! : Colors.grey.shade300),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 5))],
+        border: Border.all(
+            color: isDark ? Colors.grey[800]! : Colors.grey.shade300),
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 5))
+        ],
       ),
       child: Column(
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('ЭЛЕКТРОННЫЙ ЧЕК', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.blueGrey, letterSpacing: 1.2)),
-              Icon(Icons.receipt_long, color: isDark ? Colors.grey[600] : Colors.blueGrey[300]),
+              Text('ЭЛЕКТРОННЫЙ ЧЕК',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white70 : Colors.blueGrey,
+                      letterSpacing: 1.2)),
+              Icon(Icons.receipt_long,
+                  color: isDark ? Colors.grey[600] : Colors.blueGrey[300]),
             ],
           ),
-          Divider(height: 24, thickness: 1, color: isDark ? Colors.grey[800] : Colors.grey[300]),
+          Divider(
+              height: 24,
+              thickness: 1,
+              color: isDark ? Colors.grey[800] : Colors.grey[300]),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Дата выдачи:', style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey)),
-              Text(dateStr, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? Colors.white : Colors.black87)),
+              Text('Дата выдачи:',
+                  style: TextStyle(
+                      color: isDark ? Colors.grey[400] : Colors.grey)),
+              Text(dateStr,
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: isDark ? Colors.white : Colors.black87)),
             ],
           ),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Устройство:', style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey)),
-              Text('${widget.data['device_type']}', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+              Text('Устройство:',
+                  style: TextStyle(
+                      color: isDark ? Colors.grey[400] : Colors.grey)),
+              Text('${data['device_type'] ?? 'Устройство'}',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87)),
             ],
           ),
           const SizedBox(height: 12),
@@ -125,44 +228,57 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Выполненные работы:', style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey)),
+              Text('Выполненные работы:',
+                  style: TextStyle(
+                      color: isDark ? Colors.grey[400] : Colors.grey)),
               const SizedBox(width: 16),
               Expanded(
                 child: Text(
-                  '${widget.data['admin_comment'] ?? 'Ремонт'}', 
-                  style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+                  '${data['job_details'] ?? data['admin_comment'] ?? 'Ремонт'}',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87),
                   textAlign: TextAlign.right,
                 ),
               ),
             ],
           ),
-          Divider(height: 24, thickness: 1, color: isDark ? Colors.grey[800] : Colors.grey[300]),
+          Divider(
+              height: 24,
+              thickness: 1,
+              color: isDark ? Colors.grey[800] : Colors.grey[300]),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('ИТОГО К ОПЛАТЕ:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
-              Text('${widget.data['price']} TMT', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: isDark ? Colors.green[400] : Colors.green)),
+              Text('ИТОГО К ОПЛАТЕ:',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: isDark ? Colors.white : Colors.black87)),
+              Text('${data['price'] ?? 0} TMT',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 20,
+                      color: isDark ? Colors.green[400] : Colors.green)),
             ],
           ),
           const SizedBox(height: 24),
-          
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: warrantyColor.withOpacity(0.1), 
-              borderRadius: BorderRadius.circular(8), 
-              border: Border.all(color: warrantyColor.withOpacity(0.5))
-            ),
+                color: warrantyColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: warrantyColor.withOpacity(0.5))),
             child: Row(
               children: [
                 Icon(warrantyIcon, color: warrantyColor, size: 28),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    warrantyText, 
-                    style: TextStyle(color: warrantyColor, fontSize: 14, fontWeight: FontWeight.bold)
-                  )
-                ),
+                    child: Text(warrantyText,
+                        style: TextStyle(
+                            color: warrantyColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold))),
               ],
             ),
           )
@@ -173,8 +289,6 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final status = widget.data['status'] ?? 'unknown';
-    final options = widget.data.containsKey('options') ? widget.data['options'] as List<dynamic> : null;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -183,159 +297,315 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
         backgroundColor: Theme.of(context).cardColor,
         foregroundColor: isDark ? Colors.white : Colors.black87,
         elevation: 0,
-        title: const Text('Детали заказа', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Детали заказа',
+            style: TextStyle(fontWeight: FontWeight.bold)),
       ),
-      body: _isLoading 
-        ? const Center(child: CircularProgressIndicator())
-        : SingleChildScrollView(
-          padding: EdgeInsets.only(left: 16, right: 16, top: 16, bottom: MediaQuery.of(context).padding.bottom + 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              
-              // 1. БАЗОВАЯ ИНФОРМАЦИЯ
-              Card(
-                elevation: 0,
-                color: Theme.of(context).cardColor,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: isDark ? Colors.grey[800]! : Colors.grey.shade200)),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.devices, color: isDark ? Colors.grey[400] : Colors.blueGrey[400]),
-                          const SizedBox(width: 12),
-                          Text('${widget.data['device_type']}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Text('Заявленная проблема:', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[500] : Colors.grey, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 4),
-                      Text('${widget.data['problem']}', style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
+      body: StreamBuilder<DocumentSnapshot>(
+        stream: widget.order.reference.snapshots(),
+        builder: (context, snapshot) {
+          final Map<String, dynamic> data =
+              (snapshot.hasData && snapshot.data!.exists && snapshot.data!.data() != null)
+                  ? snapshot.data!.data() as Map<String, dynamic>
+                  : widget.data;
 
-              // 2. ИСТОРИЯ И ТОРГИ
-              _buildHistoryBlock(widget.data, isDark),
+          final status = data['status'] ?? 'unknown';
+          final options = data.containsKey('options')
+              ? data['options'] as List<dynamic>?
+              : null;
 
-              // 3. БЛОК ОЖИДАНИЯ ОТВЕТА (ТОРГ)
-              if (status == 'awaiting_approval' && options != null) ...[
-                Text('Варианты ремонта от мастера:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: isDark ? Colors.white : Colors.black87)),
-                const SizedBox(height: 12),
-                ...options.asMap().entries.map((entry) {
-                  final int idx = entry.key;
-                  final opt = entry.value as Map<String, dynamic>;
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).cardColor,
-                      border: Border.all(color: _selectedOption == idx ? Colors.orange : (isDark ? Colors.grey[800]! : Colors.grey.shade300), width: _selectedOption == idx ? 2 : 1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: RadioListTile<int>(
-                      title: Text(opt['description'] ?? '', style: TextStyle(fontSize: 15, color: isDark ? Colors.white : Colors.black87)),
-                      subtitle: Text('${opt['price']} TMT', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepOrange, fontSize: 16)),
-                      value: idx,
-                      groupValue: _selectedOption,
-                      activeColor: Colors.orange,
-                      onChanged: (int? value) => setState(() => _selectedOption = value),
-                    ),
-                  );
-                }),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.green[600], padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                        onPressed: () async {
-                          if (_selectedOption == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Выберите вариант!')));
-                            return;
-                          }
-                          setState(() => _isLoading = true);
-                          final selectedOpt = options[_selectedOption!];
-                          
-                          await widget.order.reference.update({
-                            'status': 'in_progress',
-                            'price': selectedOpt['price'],
-                            'admin_comment': selectedOpt['description'],
-                            'selected_option_index': _selectedOption,
-                            'has_unread_update': true,
-                          });
+          if (_isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ремонт согласован!'), backgroundColor: Colors.green));
-                            Navigator.pop(context);
-                          }
-                        },
-                        child: const Text('СОГЛАСИТЬСЯ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(foregroundColor: Colors.red, padding: const EdgeInsets.symmetric(vertical: 16), side: const BorderSide(color: Colors.red), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                        onPressed: () async {
-                          setState(() => _isLoading = true);
-                          await widget.order.reference.update({
-                            'status': 'canceled',
-                            'canceled_by': 'client',
-                            'has_unread_update': true,
-                          });
-
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Заказ отменен')));
-                            Navigator.pop(context);
-                          }
-                        },
-                        child: const Text('ОТКАЗАТЬСЯ', style: TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-
-              // 4. БЛОК В РАБОТЕ И ЗАВЕРШЕНО
-              if (status == 'in_progress' || status == 'completed') ...[
-                if (status == 'in_progress')
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(color: isDark ? Colors.blue[900]?.withOpacity(0.3) : Colors.blue[50], borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.blue[200]!)),
-                    child: Row(
+          return SingleChildScrollView(
+            padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(context).padding.bottom + 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. БАЗОВАЯ ИНФОРМАЦИЯ
+                Card(
+                  elevation: 0,
+                  color: Theme.of(context).cardColor,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                          color: isDark
+                              ? Colors.grey[800]!
+                              : Colors.grey.shade200)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.handyman, color: isDark ? Colors.blue[300] : Colors.blue),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text('Мастер уже приступил к ремонту вашего устройства.', style: TextStyle(color: isDark ? Colors.blue[300] : Colors.blue, fontWeight: FontWeight.bold))),
+                        Row(
+                          children: [
+                            Icon(Icons.devices,
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.blueGrey[400]),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text('${data['device_type'] ?? 'Устройство'}',
+                                  style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark
+                                          ? Colors.white
+                                          : Colors.black87)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Text('Заявленная проблема:',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color:
+                                    isDark ? Colors.grey[500] : Colors.grey,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text('${data['problem'] ?? ''}',
+                            style: TextStyle(
+                                fontSize: 16,
+                                color:
+                                    isDark ? Colors.white : Colors.black87)),
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 24),
 
-                if (status == 'completed') 
-                  _buildReceiptCard(isDark), 
-              ],
+                // 1.5 СТАТУС "НОВЫЙ" — ЕДИНСТВЕННЫЙ СТАТУС, ГДЕ КЛИЕНТ МОЖЕТ САМ ОТМЕНИТЬ ЗАЯВКУ
+                if (status == 'new') ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.blueGrey[900]?.withOpacity(0.5)
+                            : Colors.blue[50],
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: isDark
+                                ? Colors.blueGrey[700]!
+                                : Colors.blue[200]!)),
+                    child: Row(
+                      children: [
+                        Icon(Icons.access_time_filled,
+                            color: isDark ? Colors.blue[300] : Colors.blue),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Заявка принята и ожидает обработки мастером.',
+                            style: TextStyle(
+                                color:
+                                    isDark ? Colors.blue[200] : Colors.blue[900],
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: const BorderSide(color: Colors.red),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: _confirmCancelNewOrder,
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: const Text('ОТМЕНИТЬ ЗАЯВКУ',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(height: 24),
+                ],
 
-              // 5. БЛОК ОТМЕНЕНО
-              if (status == 'canceled')
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: isDark ? Colors.red[900]?.withOpacity(0.3) : Colors.red[50], borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.red[200]!)),
-                  child: Row(
+                // 2. ИСТОРИЯ И ТОРГИ
+                _buildHistoryBlock(data, isDark),
+
+                // 3. БЛОК ОЖИДАНИЯ ОТВЕТА (ТОРГ)
+                if (status == 'awaiting_approval' && options != null) ...[
+                  Text('Варианты ремонта от мастера:',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                          color: isDark ? Colors.white : Colors.black87)),
+                  const SizedBox(height: 12),
+                  ...options.asMap().entries.map((entry) {
+                    final int idx = entry.key;
+                    final opt = entry.value as Map<String, dynamic>;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).cardColor,
+                        border: Border.all(
+                            color: _selectedOption == idx
+                                ? Colors.orange
+                                : (isDark
+                                    ? Colors.grey[800]!
+                                    : Colors.grey.shade300),
+                            width: _selectedOption == idx ? 2 : 1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: RadioListTile<int>(
+                        title: Text(opt['description'] ?? '',
+                            style: TextStyle(
+                                fontSize: 15,
+                                color:
+                                    isDark ? Colors.white : Colors.black87)),
+                        subtitle: Text('${opt['price']} TMT',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.deepOrange,
+                                fontSize: 16)),
+                        value: idx,
+                        groupValue: _selectedOption,
+                        activeColor: Colors.orange,
+                        onChanged: (int? value) =>
+                            setState(() => _selectedOption = value),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 24),
+                  Row(
                     children: [
-                      Icon(Icons.cancel, color: isDark ? Colors.red[300] : Colors.red),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green[600],
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12))),
+                          onPressed: () async {
+                            if (_selectedOption == null ||
+                                _selectedOption! >= options.length) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text('Выберите вариант!')));
+                              return;
+                            }
+                            setState(() => _isLoading = true);
+                            final selectedOpt = options[_selectedOption!];
+
+                            await widget.order.reference.update({
+                              'status': 'in_progress',
+                              'price': selectedOpt['price'],
+                              'admin_comment': selectedOpt['description'],
+                              'selected_option_index': _selectedOption,
+                              'has_unread_update': true,
+                            });
+
+                            if (mounted) {
+                              setState(() => _isLoading = false);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text('Ремонт согласован!'),
+                                      backgroundColor: Colors.green));
+                            }
+                          },
+                          child: const Text('СОГЛАСИТЬСЯ',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                      ),
                       const SizedBox(width: 12),
-                      Expanded(child: Text('Заказ отменен. Вы можете создать новую заявку.', style: TextStyle(color: isDark ? Colors.red[300] : Colors.red, fontWeight: FontWeight.bold))),
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              side: const BorderSide(color: Colors.red),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12))),
+                          onPressed: () async {
+                            setState(() => _isLoading = true);
+                            await widget.order.reference.update({
+                              'status': 'canceled',
+                              'canceled_by': 'client',
+                              'has_unread_update': true,
+                            });
+
+                            if (mounted) {
+                              setState(() => _isLoading = false);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text('Заказ отменен')));
+                            }
+                          },
+                          child: const Text('ОТКАЗАТЬСЯ',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
                     ],
                   ),
-                ),
-            ],
-          ),
-        ),
+                ],
+
+                // 4. БЛОК В РАБОТЕ И ЗАВЕРШЕНО
+                if (status == 'in_progress' || status == 'completed') ...[
+                  if (status == 'in_progress')
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.blue[900]?.withOpacity(0.3)
+                              : Colors.blue[50],
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.blue[200]!)),
+                      child: Row(
+                        children: [
+                          Icon(Icons.handyman,
+                              color: isDark ? Colors.blue[300] : Colors.blue),
+                          const SizedBox(width: 12),
+                          Expanded(
+                              child: Text(
+                                  'Мастер уже приступил к ремонту вашего устройства.',
+                                  style: TextStyle(
+                                      color: isDark
+                                          ? Colors.blue[300]
+                                          : Colors.blue,
+                                      fontWeight: FontWeight.bold))),
+                        ],
+                      ),
+                    ),
+                  if (status == 'completed') _buildReceiptCard(data, isDark),
+                ],
+
+                // 5. БЛОК ОТМЕНЕНО
+                if (status == 'canceled')
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.red[900]?.withOpacity(0.3)
+                            : Colors.red[50],
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.red[200]!)),
+                    child: Row(
+                      children: [
+                        Icon(Icons.cancel,
+                            color: isDark ? Colors.red[300] : Colors.red),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: Text(
+                                'Заказ отменен. Вы можете создать новую заявку.',
+                                style: TextStyle(
+                                    color:
+                                        isDark ? Colors.red[300] : Colors.red,
+                                    fontWeight: FontWeight.bold))),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

@@ -89,9 +89,9 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      final validPrefixes = ['60', '61', '62', '63', '64', '65', '71', '72'];
+      final validPrefixes = ['60', '61', '62', '63', '64', '65', '70', '71', '72'];
       if (rawPhone.length != 8 || !validPrefixes.any((p) => rawPhone.startsWith(p))) {
-        _showError('Введите 8 цифр корректного номера (коды: 60-65, 71, 72)');
+        _showError('Введите 8 цифр корректного номера (коды: 60–65, 70–72)');
         setState(() => _isLoading = false);
         return;
       }

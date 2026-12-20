@@ -126,7 +126,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _setupPushNotifications();
       _listenToBanHammer();
       _checkAndInitClientDoc();
+      _updateLastSeen();
     }
+  }
+
+  Future<void> _updateLastSeen() async {
+    if (_phone == null) return;
+    try {
+      await FirebaseFirestore.instance.collection('clients').doc(_phone).set({
+        'last_seen': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   Future<void> _checkAndInitClientDoc() async {
