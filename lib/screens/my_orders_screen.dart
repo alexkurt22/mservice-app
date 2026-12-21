@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
+import '../widgets/brand_widgets.dart';
 import '../widgets/drive_media_widgets.dart';
-import 'client_order_details_screen.dart'; 
+import 'client_order_details_screen.dart';
 
 class MyOrdersScreen extends StatefulWidget {
   const MyOrdersScreen({super.key});
@@ -135,17 +137,24 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: const Text('Мои заказы', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 1,
+        title: const Text('Мои заказы'),
       ),
       body: _phone == null
-          ? const Center(child: CircularProgressIndicator())
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [
+                AppShimmerBox(height: 96, borderRadius: 12),
+                SizedBox(height: 12),
+                AppShimmerBox(height: 96, borderRadius: 12),
+                SizedBox(height: 12),
+                AppShimmerBox(height: 96, borderRadius: 12),
+              ],
+            )
           : StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('orders')
@@ -153,7 +162,16 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                   .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                  return ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: const [
+                      AppShimmerBox(height: 96, borderRadius: 12),
+                      SizedBox(height: 12),
+                      AppShimmerBox(height: 96, borderRadius: 12),
+                      SizedBox(height: 12),
+                      AppShimmerBox(height: 96, borderRadius: 12),
+                    ],
+                  );
                 }
 
                 if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
@@ -161,9 +179,13 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.inbox_outlined, size: 64, color: isDark ? Colors.grey[700] : Colors.blueGrey[200]),
+                        Icon(Icons.inbox_outlined,
+                            size: 64, color: c.textSecondary),
                         const SizedBox(height: 16),
-                        Text('У вас пока нет заказов', style: TextStyle(fontSize: 16, color: isDark ? Colors.grey[500] : Colors.blueGrey[500])),
+                        Text(
+                          'У вас пока нет заказов',
+                          style: TextStyle(fontSize: 16, color: c.textSecondary),
+                        ),
                       ],
                     ),
                   );
@@ -223,35 +245,28 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           );
 
                     return Card(
-                      elevation: isFromStore ? 2 : 1,
+                      elevation: 0,
                       margin: const EdgeInsets.only(bottom: 12.0),
-                      color: isFromStore
-                          ? (isDark
-                              ? const Color(0xFF231F1B)
-                              : const Color(0xFFFFFBF4))
-                          : Theme.of(context).cardColor,
+                      color: c.surface,
                       clipBehavior: Clip.antiAlias,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
                         side: BorderSide(
                           color: debtAmount > 0
-                              ? Colors.red.withOpacity(0.65)
+                              ? c.danger.withOpacity(0.65)
                               : (isFromStore
-                                  ? Colors.amber[700]!.withOpacity(0.55)
-                                  : (isDark
-                                      ? Colors.grey[800]!
-                                      : Colors.transparent)),
-                          width: (debtAmount > 0 || isFromStore) ? 1.5 : 1,
+                                  ? c.warning.withOpacity(0.65)
+                                  : c.border),
+                          width: (debtAmount > 0 || isFromStore) ? 1.4 : 1,
                         ),
                       ),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
                         onTap: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(
-                              builder: (context) => ClientOrderDetailsScreen(
-                                  order: order, data: data),
+                            buildAppPageRoute(
+                              ClientOrderDetailsScreen(order: order, data: data),
                             ),
                           );
                         },
@@ -260,8 +275,8 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                               ? BoxDecoration(
                                   border: Border(
                                     left: BorderSide(
-                                      color: Colors.amber[800]!,
-                                      width: 5,
+                                      color: c.warning,
+                                      width: 4,
                                     ),
                                   ),
                                 )
@@ -278,12 +293,11 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                         width: 54,
                                         height: 54,
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF6F7F9),
+                                          color: c.surfaceSubtle,
                                           borderRadius:
-                                              BorderRadius.circular(12),
+                                              BorderRadius.circular(10),
                                           border: Border.all(
-                                            color: Colors.amber[700]!
-                                                .withOpacity(0.4),
+                                            color: c.warning.withOpacity(0.45),
                                           ),
                                         ),
                                         clipBehavior: Clip.antiAlias,

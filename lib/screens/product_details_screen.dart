@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/app_theme.dart';
 import '../utils/store_helper.dart';
+import '../widgets/brand_widgets.dart';
 import '../widgets/drive_media_widgets.dart';
 import 'cart_screen.dart';
 
@@ -134,7 +136,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
     final data = widget.data;
 
     final name = (data['name'] ?? 'Товар').toString();
@@ -145,7 +147,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     final bool isUsed = condition == 'Б/У';
     final availability = ProductAvailability.normalize(data);
     final availLabel = ProductAvailability.label(availability);
-    final availColor = ProductAvailability.color(availability);
+    final availColor = ProductAvailability.color(availability, colors: c);
     final isOutOfStock = availability == ProductAvailability.outOfStock;
     final isHit = data['is_hit'] == true;
     final barcode = (data['barcode'] ?? '').toString().trim();
@@ -156,15 +158,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     final int photoCount = driveIds.length;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 0.5,
-        title: const Text(
-          'Карточка товара',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Карточка товара'),
         actions: [
           AnimatedBuilder(
             animation: storeCart,
@@ -175,11 +171,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const CartScreen()),
+                    buildAppPageRoute(const CartScreen()),
                   );
                 },
                 icon: Badge(
                   isLabelVisible: count > 0,
+                  backgroundColor: c.accent,
                   label: Text('$count'),
                   child: const Icon(Icons.shopping_cart_outlined),
                 ),
@@ -192,11 +189,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
-          // КАРУСЕЛЬ ФОТО
+          // КАРУСЕЛЬ ФОТО (с Hero-переходом на первом кадре)
           AspectRatio(
             aspectRatio: 1.05,
             child: Container(
-              color: const Color(0xFFF6F7F9),
+              color: c.surfaceSubtle,
               child: Stack(
                 children: [
                   if (photoCount == 0)
@@ -204,7 +201,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       child: Icon(
                         Icons.image_outlined,
                         size: 72,
-                        color: Colors.grey[400],
+                        color: c.textSecondary,
                       ),
                     )
                   else
@@ -214,19 +211,25 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       onPageChanged: (i) => setState(() => _currentPage = i),
                       itemBuilder: (_, idx) {
                         final fid = driveIds[idx];
+                        final photoBox = ProductPhotoCardBox(
+                          driveFileId: fid,
+                          isUsed: isUsed,
+                          thumbnail: false,
+                          enableFullScreenTap: false,
+                          borderRadius: BorderRadius.zero,
+                        );
                         return GestureDetector(
                           onTap: () => _openFullScreenGallery(
                             driveIds,
                             isUsed,
                             idx,
                           ),
-                          child: ProductPhotoCardBox(
-                            driveFileId: fid,
-                            isUsed: isUsed,
-                            thumbnail: false,
-                            enableFullScreenTap: false,
-                            borderRadius: BorderRadius.zero,
-                          ),
+                          child: idx == 0
+                              ? Hero(
+                                  tag: 'product_photo_${widget.productId}',
+                                  child: photoBox,
+                                )
+                              : photoBox,
                         );
                       },
                     ),
@@ -248,8 +251,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                             height: 7,
                             decoration: BoxDecoration(
                               color: active
-                                  ? Colors.blue[700]
-                                  : Colors.black26,
+                                  ? c.accent
+                                  : c.textSecondary.withOpacity(0.35),
                               borderRadius: BorderRadius.circular(4),
                             ),
                           );
@@ -298,16 +301,16 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                           horizontal: 9, vertical: 4),
                       decoration: BoxDecoration(
                         color: isUsed
-                            ? Colors.orange[800]
-                            : Colors.blue[700]!.withOpacity(0.14),
+                            ? c.warning
+                            : c.accent.withOpacity(0.14),
                         borderRadius: BorderRadius.circular(7),
                       ),
                       child: Text(
                         condition,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: isUsed ? Colors.white : Colors.blue[700],
+                          fontWeight: FontWeight.w600,
+                          color: isUsed ? Colors.white : c.accentText,
                         ),
                       ),
                     ),
@@ -322,7 +325,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         availLabel,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                           color: availColor,
                         ),
                       ),
@@ -332,7 +335,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.red,
+                          color: c.danger,
                           borderRadius: BorderRadius.circular(7),
                         ),
                         child: Text(
@@ -340,7 +343,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 12,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -349,7 +352,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.deepOrange,
+                          color: c.warning,
                           borderRadius: BorderRadius.circular(7),
                         ),
                         child: const Text(
@@ -357,7 +360,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -368,11 +371,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 // Полное название
                 Text(
                   name,
-                  style: TextStyle(
+                  style: AppTheme.displayStyle(
                     fontSize: 21,
-                    fontWeight: FontWeight.bold,
                     height: 1.25,
-                    color: isDark ? Colors.white : Colors.black87,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -384,19 +386,18 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   children: [
                     Text(
                       '${formatStorePrice(price)} TMT',
-                      style: TextStyle(
+                      style: AppTheme.displayStyle(
                         fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        color: isDark ? Colors.green[400] : Colors.green[700],
+                        color: c.success,
                       ),
                     ),
                     if (oldPrice > price) ...[
                       const SizedBox(width: 10),
                       Text(
                         '${formatStorePrice(oldPrice)} TMT',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
-                          color: Colors.grey,
+                          color: c.textSecondary,
                           decoration: TextDecoration.lineThrough,
                         ),
                       ),
@@ -422,8 +423,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[850] : Colors.grey[100],
+                        color: c.surfaceSubtle,
                         borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: c.border),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -433,11 +435,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? Colors.white70 : Colors.blueGrey,
+                              color: c.textSecondary,
                             ),
                           ),
                           const SizedBox(width: 6),
-                          const Icon(Icons.copy, size: 14, color: Colors.blue),
+                          Icon(Icons.copy_rounded, size: 14, color: c.accentText),
                         ],
                       ),
                     ),
@@ -449,21 +451,17 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   const SizedBox(height: 22),
                   Text(
                     'Характеристики',
-                    style: TextStyle(
+                    style: AppTheme.displayStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 10),
                   Container(
                     decoration: BoxDecoration(
-                      color: Theme.of(context).cardColor,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color:
-                            isDark ? Colors.grey[800]! : Colors.grey.shade200,
-                      ),
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      border: Border.all(color: c.border, width: 1),
                     ),
                     child: Column(
                       children: specs.asMap().entries.map((entry) {
@@ -483,9 +481,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                                       sp['key'] ?? '',
                                       style: TextStyle(
                                         fontSize: 13,
-                                        color: isDark
-                                            ? Colors.white60
-                                            : Colors.grey[600],
+                                        color: c.textSecondary,
                                       ),
                                     ),
                                   ),
@@ -498,9 +494,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
-                                        color: isDark
-                                            ? Colors.white
-                                            : Colors.black87,
+                                        color: c.textPrimary,
                                       ),
                                     ),
                                   ),
@@ -508,12 +502,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                               ),
                             ),
                             if (idx < specs.length - 1)
-                              Divider(
-                                height: 1,
-                                color: isDark
-                                    ? Colors.grey[850]
-                                    : Colors.grey.shade200,
-                              ),
+                              Divider(height: 1, color: c.border),
                           ],
                         );
                       }).toList(),
@@ -526,10 +515,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   const SizedBox(height: 22),
                   Text(
                     'Описание',
-                    style: TextStyle(
+                    style: AppTheme.displayStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -538,7 +526,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     style: TextStyle(
                       fontSize: 14,
                       height: 1.5,
-                      color: isDark ? Colors.white70 : Colors.black87,
+                      color: c.textSecondary,
                     ),
                   ),
                 ],
@@ -550,17 +538,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
       // ПРИЛИПАЮЩАЯ НИЖНЯЯ ПАНЕЛЬ: Цена слева + кнопка В корзину / - 1 + справа
       bottomNavigationBar: SafeArea(
+        top: false,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.08),
-                blurRadius: 10,
-                offset: const Offset(0, -2),
-              ),
-            ],
+            color: c.surface,
+            border: Border(top: BorderSide(color: c.border, width: 1)),
           ),
           child: AnimatedBuilder(
             animation: storeCart,
@@ -575,20 +558,17 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       children: [
                         Text(
                           '${formatStorePrice(price)} TMT',
-                          style: TextStyle(
+                          style: AppTheme.displayStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            color: isDark
-                                ? Colors.green[400]
-                                : Colors.green[700],
+                            color: c.success,
                           ),
                         ),
                         if (oldPrice > price)
                           Text(
                             '${formatStorePrice(oldPrice)} TMT',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey,
+                              color: c.textSecondary,
                               decoration: TextDecoration.lineThrough,
                             ),
                           ),
@@ -599,45 +579,20 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   if (isOutOfStock)
                     ElevatedButton(
                       onPressed: null,
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Нет в наличии',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                      child: const Text('Нет в наличии'),
                     )
                   else if (qty == 0)
                     ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue[700],
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 22, vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
                       onPressed: () =>
                           storeCart.addProduct(widget.productId, data),
                       icon: const Icon(Icons.add_shopping_cart, size: 20),
-                      label: const Text(
-                        'В корзину',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
+                      label: const Text('В корзину'),
                     )
                   else
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.blue[700],
-                        borderRadius: BorderRadius.circular(12),
+                        color: c.accent,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusControl),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,

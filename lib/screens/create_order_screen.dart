@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/media_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/brand_widgets.dart';
 import 'support_chat_screen.dart';
 
 class CreateOrderScreen extends StatefulWidget {
@@ -352,37 +354,31 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: const Text(
-          'Вызов мастера',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 1,
+        title: const Text('Вызов мастера'),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // --- БЛОК 1: НАПРАВЛЕНИЯ БИЗНЕСА ---
+            // --- БЛОК 1: НАПРАВЛЕНИЯ ---
             Text(
               'КАТЕГОРИЯ',
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : Colors.blueGrey,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: c.textSecondary,
                 letterSpacing: 1.2,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             SizedBox(
-              height: 105,
+              height: 102,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 itemCount: _deviceTypes.length,
@@ -394,21 +390,17 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                     onTap: () =>
                         setState(() => _selectedDeviceType = device['name']),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: 100,
-                      margin: const EdgeInsets.only(right: 12),
+                      duration: const Duration(milliseconds: 180),
+                      width: 102,
+                      margin: const EdgeInsets.only(right: 10),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? (isDark ? Colors.blue[900] : Colors.blue[50])
-                            : Theme.of(context).cardColor,
-                        borderRadius: BorderRadius.circular(16),
+                            ? c.accent.withOpacity(context.isDarkMode ? 0.2 : 0.1)
+                            : c.surface,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
                         border: Border.all(
-                          color: isSelected
-                              ? Colors.blue
-                              : (isDark
-                                  ? Colors.grey[800]!
-                                  : Colors.grey.shade300),
-                          width: isSelected ? 2 : 1,
+                          color: isSelected ? c.accent : c.border,
+                          width: isSelected ? 1.5 : 1,
                         ),
                       ),
                       child: Column(
@@ -416,10 +408,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         children: [
                           Icon(
                             device['icon'],
-                            size: 32,
-                            color: isSelected
-                                ? Colors.blue
-                                : (isDark ? Colors.white54 : Colors.blueGrey),
+                            size: 30,
+                            color: isSelected ? c.accentText : c.textSecondary,
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -428,11 +418,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: isSelected
-                                  ? (isDark ? Colors.white : Colors.blue[900])
-                                  : (isDark ? Colors.white70 : Colors.black87),
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: isSelected ? c.accentText : c.textPrimary,
                             ),
                           ),
                         ],
@@ -444,57 +432,49 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             ),
 
             // --- БЛОК 2: ОПИСАНИЕ ПРОБЛЕМЫ И ФОТО ---
-            const SizedBox(height: 28),
+            const SizedBox(height: 22),
             Text(
               'ОПИШИТЕ ПРОБЛЕМУ',
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : Colors.blueGrey,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: c.textSecondary,
                 letterSpacing: 1.2,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Card(
               elevation: 0,
-              color: Theme.of(context).cardColor,
+              color: c.surface,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark ? Colors.grey[800]! : Colors.grey.shade300,
-                ),
+                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                side: BorderSide(color: c.border, width: 1),
               ),
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.all(4.0),
+                    padding: const EdgeInsets.all(6.0),
                     child: TextField(
                       controller: _problemController,
                       maxLines: 4,
-                      style: TextStyle(
-                        color: isDark ? Colors.white : Colors.black87,
-                      ),
+                      style: TextStyle(color: c.textPrimary),
                       decoration: InputDecoration(
                         hintText:
                             'Что случилось?\nНапример: Не включается ноутбук, нужна заправка картриджа или ремонт.',
-                        hintStyle: TextStyle(
-                          color: isDark ? Colors.white24 : Colors.grey[400],
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
                         filled: true,
-                        fillColor: Theme.of(context).cardColor,
-                        contentPadding: const EdgeInsets.all(16),
+                        fillColor: c.surface,
+                        contentPadding: const EdgeInsets.all(12),
                       ),
                     ),
                   ),
                   if (_attachedImage != null)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+                        horizontal: 14,
+                        vertical: 6,
                       ),
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -511,19 +491,19 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           _attachedFileName ?? 'Фото прикреплено',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14),
+                          style: TextStyle(fontSize: 14, color: c.textPrimary),
                         ),
                         subtitle: _attachedFileSize != null
                             ? Text(
                                 MediaService.formatFileSize(_attachedFileSize!),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey,
+                                  color: c.textSecondary,
                                 ),
                               )
                             : null,
                         trailing: IconButton(
-                          icon: const Icon(Icons.close, color: Colors.red),
+                          icon: Icon(Icons.close, color: c.danger),
                           onPressed: () => setState(() {
                             _attachedImage = null;
                             _attachedFileName = null;
@@ -534,14 +514,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                     ),
                   Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
-                      border: Border(
-                        top: BorderSide(
-                          color:
-                              isDark ? Colors.grey[800]! : Colors.grey.shade200,
-                        ),
-                      ),
+                      border: Border(top: BorderSide(color: c.border)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -549,16 +524,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         Text(
                           'Прикрепить фото (до 15 МБ)',
                           style: TextStyle(
-                            color: isDark ? Colors.white54 : Colors.grey[600],
+                            color: c.textSecondary,
                             fontSize: 13,
                           ),
                         ),
                         IconButton(
                           icon: Icon(
                             Icons.add_a_photo_outlined,
-                            color: isDark
-                                ? Colors.blueGrey[300]
-                                : Colors.blueGrey,
+                            color: c.accentText,
                           ),
                           onPressed: _showImageSourceDialog,
                         ),
@@ -570,58 +543,38 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             ),
 
             // --- БЛОК 2.5: АДРЕС (НЕОБЯЗАТЕЛЬНО) ---
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             Text(
               'АДРЕС (НЕОБЯЗАТЕЛЬНО)',
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : Colors.blueGrey,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: c.textSecondary,
                 letterSpacing: 1.2,
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _addressController,
-              style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: InputDecoration(
+              style: TextStyle(color: c.textPrimary),
+              decoration: const InputDecoration(
                 hintText: 'Адрес (необязательно, если нужен выезд)',
-                hintStyle: TextStyle(
-                  color: isDark ? Colors.white30 : Colors.grey[400],
-                ),
-                prefixIcon: Icon(
-                  Icons.location_on_outlined,
-                  color: isDark ? Colors.white54 : Colors.blueGrey,
-                ),
-                filled: true,
-                fillColor: Theme.of(context).cardColor,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(
-                    color: isDark ? Colors.grey[800]! : Colors.grey.shade300,
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(
-                    color: isDark ? Colors.grey[800]! : Colors.grey.shade300,
-                  ),
-                ),
+                prefixIcon: Icon(Icons.location_on_outlined),
               ),
             ),
 
             // --- БЛОК 3: СПОСОБ ОПЛАТЫ ---
-            const SizedBox(height: 28),
+            const SizedBox(height: 22),
             Text(
               'СПОСОБ ОПЛАТЫ',
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : Colors.blueGrey,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: c.textSecondary,
                 letterSpacing: 1.2,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8.0,
               runSpacing: 8.0,
@@ -630,73 +583,42 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                 return ChoiceChip(
                   label: Text(method),
                   selected: isSelected,
+                  showCheckmark: false,
                   onSelected: (selected) {
                     if (selected) _onPaymentMethodSelected(method);
                   },
                   avatar: Icon(
                     _getPaymentIcon(method),
-                    color: isSelected
-                        ? Colors.white
-                        : (isDark ? Colors.white54 : Colors.blueGrey),
+                    color: isSelected ? Colors.white : c.textSecondary,
                     size: 18,
                   ),
-                  selectedColor:
-                      isDark ? Colors.blueGrey[700] : Colors.blueGrey[900],
-                  backgroundColor: Theme.of(context).cardColor,
+                  selectedColor: c.accent,
+                  backgroundColor: c.surface,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                     side: BorderSide(
-                      color: isSelected
-                          ? (isDark
-                              ? Colors.blueGrey[700]!
-                              : Colors.blueGrey[900]!)
-                          : (isDark ? Colors.grey[800]! : Colors.grey.shade300),
+                      color: isSelected ? c.accent : c.border,
                     ),
                   ),
                   labelStyle: TextStyle(
-                    color: isSelected
-                        ? Colors.white
-                        : (isDark ? Colors.white70 : Colors.black87),
+                    color: isSelected ? Colors.white : c.textPrimary,
                     fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
+                        isSelected ? FontWeight.w600 : FontWeight.w500,
                   ),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                 );
               }).toList(),
             ),
 
-            const SizedBox(height: 36),
+            const SizedBox(height: 28),
 
             // --- КНОПКА ОТПРАВКИ ---
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange[600],
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                elevation: 4,
-              ),
-              onPressed: _isLoading ? null : _submitOrder,
-              child: _isLoading
-                  ? const SizedBox(
-                      height: 24,
-                      width: 24,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 3,
-                      ),
-                    )
-                  : const Text(
-                      'ОТПРАВИТЬ ЗАЯВКУ',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
+            AppButton(
+              label: 'Отправить заявку',
+              icon: Icons.send_rounded,
+              isLoading: _isLoading,
+              onPressed: _submitOrder,
             ),
             const SizedBox(height: 24),
           ],

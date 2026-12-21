@@ -5,10 +5,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'my_orders_screen.dart';
 import 'bonus_history_screen.dart';
-import '../login_screen.dart'; 
-import '../main.dart'; // Подключаем main.dart для доступа к themeNotifier
+import '../login_screen.dart';
+import '../main.dart';
+import '../theme/app_theme.dart';
+import '../theme/brand_config.dart';
 import '../utils/debt_helper.dart';
 import '../utils/loyalty_helper.dart';
+import '../widgets/brand_widgets.dart';
 
 class ProfileScreen extends StatefulWidget {
   final String phone;
@@ -72,7 +75,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _callAdmin() async {
-    final url = Uri.parse('tel:+99363644925');
+    final url = Uri.parse('tel:${BrandConfig.primaryPhoneRaw}');
     if (await canLaunchUrl(url)) await launchUrl(url);
   }
 
@@ -577,20 +580,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildMenuCard({required String title, required String subtitle, required IconData icon, required Color iconColor, required VoidCallback onTap, required bool isDark}) {
+  Widget _buildMenuCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconColor,
+    required VoidCallback onTap,
+    required bool isDark,
+  }) {
+    final c = context.appColors;
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      elevation: 0,
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        side: BorderSide(color: c.border, width: 1),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16.0),
+          padding: const EdgeInsets.symmetric(vertical: 6.0),
           child: ListTile(
-            leading: CircleAvatar(backgroundColor: iconColor.withOpacity(0.1), child: Icon(icon, color: iconColor)),
-            title: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-            subtitle: Text(subtitle, style: TextStyle(color: isDark ? Colors.white54 : Colors.blueGrey[400], fontSize: 13)),
-            trailing: Icon(Icons.arrow_forward_ios, size: 16, color: isDark ? Colors.white24 : Colors.grey),
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: iconColor.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: iconColor, size: 21),
+            ),
+            title: Text(
+              title,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+            ),
+            trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
           ),
         ),
       ),
@@ -599,8 +632,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Получаем текущую тему, чтобы правильно раскрасить элементы
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
 
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance.collection('clients').doc(widget.phone).snapshots(),
@@ -627,9 +660,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 10, offset: const Offset(0, 5))],
+                  color: const Color(0xFF1E2229),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isDark ? c.border : const Color(0xFF2F3542),
+                    width: 1,
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -637,14 +673,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('M-SERVICE BONUS', style: TextStyle(color: Colors.white54, fontWeight: FontWeight.bold, letterSpacing: 1.5, fontSize: 12)),
-                        Icon(Icons.stars_rounded, color: Colors.orangeAccent[400], size: 28),
+                        Row(
+                          children: [
+                            const BrandMonogram(
+                              height: 16,
+                              letterColor: Colors.white,
+                              dividerColor: Color(0xFF3B82F6),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'BONUS',
+                              style: AppTheme.displayStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                                letterSpacing: 1.6,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Icon(Icons.stars_rounded,
+                            color: Color(0xFFF59E0B), size: 26),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    const Text('Ваш баланс бонусов:', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    const SizedBox(height: 18),
+                    const Text('Ваш баланс бонусов:',
+                        style: TextStyle(color: Colors.white70, fontSize: 13)),
                     const SizedBox(height: 4),
-                    Text('$points бонусов', style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
+                    Text(
+                      '$points бонусов',
+                      style: AppTheme.displayStyle(
+                        fontSize: 30,
+                        color: Colors.white,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -652,7 +713,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         if (widget.maxDiscountPercent > 0)
                           Text(
                             'Оплата бонусами до ${widget.maxDiscountPercent}%',
-                            style: const TextStyle(color: Colors.white54, fontSize: 11),
+                            style: const TextStyle(
+                                color: Colors.white60, fontSize: 11),
                           )
                         else
                           const SizedBox.shrink(),
@@ -661,27 +723,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             GestureDetector(
                               onTap: () => _showTransferDialog(points),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                margin: const EdgeInsets.only(right: 8), 
-                                decoration: BoxDecoration(color: Colors.blue[600], borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 11, vertical: 8),
+                                margin: const EdgeInsets.only(right: 8),
+                                decoration: BoxDecoration(
+                                  color: c.accent,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
                                 child: const Row(
                                   children: [
-                                    Icon(Icons.card_giftcard, color: Colors.white, size: 14),
-                                    SizedBox(width: 4),
-                                    Text('Перевести', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                                    Icon(Icons.card_giftcard,
+                                        color: Colors.white, size: 14),
+                                    SizedBox(width: 5),
+                                    Text('Перевести',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600)),
                                   ],
                                 ),
                               ),
                             ),
                             GestureDetector(
-                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BonusHistoryScreen(phone: widget.phone))),
+                              onTap: () => Navigator.push(
+                                context,
+                                buildAppPageRoute(
+                                    BonusHistoryScreen(phone: widget.phone)),
+                              ),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white12,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
                                 child: const Row(
                                   children: [
-                                    Text('История', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                                    Icon(Icons.chevron_right, color: Colors.white, size: 16),
+                                    Text('История',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600)),
+                                    Icon(Icons.chevron_right,
+                                        color: Colors.white, size: 16),
                                   ],
                                 ),
                               ),
@@ -967,22 +1051,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Text('МОЙ АККАУНТ', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.blueGrey, letterSpacing: 1.2)),
               const SizedBox(height: 12),
 
-              // 🔥 ПЕРЕКЛЮЧАТЕЛЬ ТЁМНОЙ ТЕМЫ 🔥
+              // ПЕРЕКЛЮЧАТЕЛЬ ТЁМНОЙ ТЕМЫ
               Card(
-                elevation: 1,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                elevation: 0,
+                color: c.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  side: BorderSide(color: c.border, width: 1),
+                ),
                 child: SwitchListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  title: Text('Тёмная тема', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
-                  subtitle: Text('Внешний вид приложения', style: TextStyle(color: isDark ? Colors.white54 : Colors.blueGrey[400], fontSize: 13)),
-                  secondary: CircleAvatar(
-                    backgroundColor: isDark ? Colors.blueGrey.withOpacity(0.2) : Colors.orange.withOpacity(0.1),
-                    child: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: isDark ? Colors.blue[300] : Colors.orange),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard)),
+                  title: Text(
+                    'Тёмная тема',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Внешний вид приложения',
+                    style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+                  ),
+                  secondary: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: (isDark ? c.accent : c.warning).withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      isDark
+                          ? Icons.dark_mode_outlined
+                          : Icons.light_mode_outlined,
+                      color: isDark ? c.accentText : c.warning,
+                    ),
                   ),
                   value: isDark,
-                  activeColor: Colors.blue[300],
                   onChanged: (val) async {
-                    // Переключаем глобальную тему и сохраняем настройку
                     themeNotifier.value = val ? ThemeMode.dark : ThemeMode.light;
                     final prefs = await SharedPreferences.getInstance();
                     await prefs.setBool('is_dark_theme', val);
@@ -990,30 +1097,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              
+
               StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance.collection('orders').where('phone', isEqualTo: widget.phone).where('has_unread_update', isEqualTo: true).snapshots(),
+                stream: FirebaseFirestore.instance
+                    .collection('orders')
+                    .where('phone', isEqualTo: widget.phone)
+                    .where('has_unread_update', isEqualTo: true)
+                    .snapshots(),
                 builder: (context, snapshot) {
-                  int unreadCount = snapshot.hasData ? snapshot.data!.docs.length : 0;
+                  final int unreadCount =
+                      snapshot.hasData ? snapshot.data!.docs.length : 0;
                   return Badge(
-                    isLabelVisible: unreadCount > 0, label: Text(unreadCount.toString()), offset: const Offset(-4, -4),
-                    child: _buildMenuCard(title: 'Мои заказы', subtitle: 'История ремонтов и статусы', icon: Icons.list_alt, iconColor: Colors.blueGrey[700]!, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MyOrdersScreen())), isDark: isDark),
+                    isLabelVisible: unreadCount > 0,
+                    backgroundColor: c.danger,
+                    label: Text(unreadCount.toString()),
+                    offset: const Offset(-4, -4),
+                    child: _buildMenuCard(
+                      title: 'Мои заказы',
+                      subtitle: 'История ремонтов, покупок и статусы',
+                      icon: Icons.receipt_long_outlined,
+                      iconColor: c.accentText,
+                      onTap: () => Navigator.push(
+                        context,
+                        buildAppPageRoute(const MyOrdersScreen()),
+                      ),
+                      isDark: isDark,
+                    ),
                   );
                 },
               ),
               const SizedBox(height: 8),
-              _buildMenuCard(title: 'Служба поддержки', subtitle: 'Связь с администратором', icon: Icons.headset_mic, iconColor: Colors.teal[700]!, onTap: _callAdmin, isDark: isDark),
+              _buildMenuCard(
+                title: 'Служба поддержки',
+                subtitle: 'Позвонить: ${BrandConfig.primaryPhone}',
+                icon: Icons.headset_mic_outlined,
+                iconColor: c.success,
+                onTap: _callAdmin,
+                isDark: isDark,
+              ),
               const SizedBox(height: 8),
-              
-              // КНОПКА ПРАВИЛ И ЦЕН
-              _buildMenuCard(title: 'Актуальность цен и правила', subtitle: 'Условия работы и гарантии', icon: Icons.gavel, iconColor: Colors.purple[700]!, onTap: _showRulesDialog, isDark: isDark),
-              
-              const SizedBox(height: 32),
+              _buildMenuCard(
+                title: 'Актуальность цен и правила',
+                subtitle: 'Условия работы и гарантии',
+                icon: Icons.gavel_rounded,
+                iconColor: c.warning,
+                onTap: _showRulesDialog,
+                isDark: isDark,
+              ),
+
+              const SizedBox(height: 28),
               Center(
                 child: TextButton.icon(
                   onPressed: _logout,
-                  icon: const Icon(Icons.logout, color: Colors.redAccent),
-                  label: const Text('Выйти из аккаунта', style: TextStyle(color: Colors.redAccent)),
+                  icon: Icon(Icons.logout_rounded, color: c.danger),
+                  label: Text('Выйти из аккаунта',
+                      style: TextStyle(
+                          color: c.danger, fontWeight: FontWeight.w600)),
                 ),
               ),
               const SizedBox(height: 40),

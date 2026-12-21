@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
 import '../utils/store_helper.dart';
 import '../widgets/drive_media_widgets.dart';
@@ -151,42 +152,41 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
         ? parseStorePrice(data['cash_due'])
         : (totalSum - bonusesUsed > 0 ? totalSum - bonusesUsed : 0);
 
+    final c = context.appColors;
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isDark ? Colors.grey[850] : Colors.grey[50],
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDark ? Colors.grey[700]! : Colors.grey.shade300,
-          ),
+          color: c.surfaceSubtle,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.border, width: 1),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.shopping_bag_outlined,
-                    size: 18, color: Colors.blue),
+                Icon(Icons.shopping_bag_outlined,
+                    size: 18, color: c.accentText),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'Состав заказа (${items.length})',
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w600,
                       fontSize: 13,
-                      color: isDark ? Colors.white : Colors.black87,
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
                 if (deliveryLabel.isNotEmpty)
                   Text(
                     deliveryLabel,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.blue,
+                      fontWeight: FontWeight.w600,
+                      color: c.accentText,
                     ),
                   ),
               ],
@@ -612,15 +612,12 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 0,
-        title: const Text('Детали заказа',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Детали заказа'),
       ),
       body: StreamBuilder<DocumentSnapshot>(
         stream: widget.order.reference.snapshots(),
@@ -643,7 +640,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               : null;
 
           if (_isLoading) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(child: CircularProgressIndicator(color: c.accent));
           }
 
           return SingleChildScrollView(
@@ -658,39 +655,34 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                 // 1. БАЗОВАЯ ИНФОРМАЦИЯ
                 Card(
                   elevation: 0,
-                  color: Theme.of(context).cardColor,
+                  color: c.surface,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                          color: isDark
-                              ? Colors.grey[800]!
-                              : Colors.grey.shade200)),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      side: BorderSide(color: c.border, width: 1)),
                   child: Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
                             Icon(
-                                isFromStore ? Icons.local_mall : Icons.devices,
-                                color: isFromStore
-                                    ? Colors.amber[800]
-                                    : (isDark
-                                        ? Colors.grey[400]
-                                        : Colors.blueGrey[400])),
+                              isFromStore
+                                  ? Icons.local_mall_outlined
+                                  : Icons.devices_outlined,
+                              color: isFromStore ? c.warning : c.accentText,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                  isFromStore
-                                      ? '🛒 Заказ из магазина'
-                                      : '${data['device_type'] ?? 'Устройство'}',
-                                  style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark
-                                          ? Colors.white
-                                          : Colors.black87)),
+                                isFromStore
+                                    ? 'Заказ из магазина'
+                                    : '${data['device_type'] ?? 'Устройство'}',
+                                style: AppTheme.displayStyle(
+                                  fontSize: 18,
+                                  color: c.textPrimary,
+                                ),
+                              ),
                             ),
                           ],
                         ),

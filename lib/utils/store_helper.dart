@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import '../widgets/drive_media_widgets.dart';
 
 /// Статусы наличия товара в магазине.
@@ -31,15 +32,16 @@ class ProductAvailability {
     }
   }
 
-  static Color color(String status) {
+  static Color color(String status, {AppColors? colors}) {
+    final c = colors ?? AppColors.light;
     switch (status) {
       case onOrder:
-        return Colors.deepPurple;
+        return c.warning;
       case outOfStock:
-        return Colors.red;
+        return c.danger;
       case inStock:
       default:
-        return Colors.green;
+        return c.success;
     }
   }
 }
@@ -257,10 +259,11 @@ class ProductPhotoCardBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.appColors;
     return ClipRRect(
       borderRadius: borderRadius,
       child: Container(
-        color: const Color(0xFFF6F7F9),
+        color: c.surfaceSubtle,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -295,15 +298,8 @@ class ProductPhotoCardBox extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
-                    color: topStickerColor ?? Colors.red,
+                    color: topStickerColor ?? c.danger,
                     borderRadius: BorderRadius.circular(6),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.15),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
-                      ),
-                    ],
                   ),
                   child: Text(
                     topStickerText!,
@@ -326,19 +322,12 @@ class ProductPhotoCardBox extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: Colors.orange[800]!.withOpacity(0.92),
+                      color: c.warning.withOpacity(0.95),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color: Colors.white.withOpacity(0.85),
                         width: 1,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.22),
-                          blurRadius: 4,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
                     ),
                     child: const Text(
                       'Б/У',

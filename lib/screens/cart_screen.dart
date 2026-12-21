@@ -3,8 +3,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../theme/app_theme.dart';
 import '../utils/loyalty_helper.dart';
 import '../utils/store_helper.dart';
+import '../widgets/brand_widgets.dart';
 import 'my_orders_screen.dart';
 
 /// Экран корзины и оформления заказа магазина (`orders` с `is_from_store: true`).
@@ -377,7 +379,7 @@ class _CartScreenState extends State<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
 
     return AnimatedBuilder(
       animation: storeCart,
@@ -397,21 +399,16 @@ class _CartScreenState extends State<CartScreen> {
             bonusesToUse > 0 && bonusesToUse == maxAllowed;
 
         return Scaffold(
-          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+          backgroundColor: c.background,
           appBar: AppBar(
-            backgroundColor: Theme.of(context).cardColor,
-            foregroundColor: isDark ? Colors.white : Colors.black87,
-            elevation: 0.5,
             title: Text(
               'Корзина${items.isNotEmpty ? ' (${storeCart.totalCount})' : ''}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             actions: [
               if (items.isNotEmpty)
                 TextButton(
                   onPressed: _isSubmitting ? null : () => storeCart.clear(),
-                  child: const Text('Очистить',
-                      style: TextStyle(color: Colors.redAccent)),
+                  child: Text('Очистить', style: TextStyle(color: c.danger)),
                 ),
             ],
           ),
@@ -423,21 +420,20 @@ class _CartScreenState extends State<CartScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(Icons.shopping_cart_outlined,
-                            size: 72, color: Colors.grey[400]),
+                            size: 68, color: c.textSecondary),
                         const SizedBox(height: 16),
                         Text(
                           'Корзина пуста',
-                          style: TextStyle(
+                          style: AppTheme.displayStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white70 : Colors.blueGrey,
+                            color: c.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           'Добавьте нужные товары из каталога магазина.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey),
+                          style: TextStyle(color: c.textSecondary),
                         ),
                       ],
                     ),
@@ -450,15 +446,13 @@ class _CartScreenState extends State<CartScreen> {
                     ...items.map((item) {
                       final isUsed = item.condition == 'Б/У';
                       return Card(
-                        color: Theme.of(context).cardColor,
+                        color: c.surface,
+                        elevation: 0,
                         margin: const EdgeInsets.only(bottom: 10),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(
-                            color: isDark
-                                ? Colors.grey[800]!
-                                : Colors.grey.shade200,
-                          ),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusCard),
+                          side: BorderSide(color: c.border, width: 1),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(10),
@@ -490,11 +484,9 @@ class _CartScreenState extends State<CartScreen> {
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight: FontWeight.w600,
                                               fontSize: 14,
-                                              color: isDark
-                                                  ? Colors.white
-                                                  : Colors.black87,
+                                              color: c.textPrimary,
                                             ),
                                           ),
                                         ),
@@ -504,9 +496,9 @@ class _CartScreenState extends State<CartScreen> {
                                             minWidth: 28,
                                             minHeight: 28,
                                           ),
-                                          icon: const Icon(
+                                          icon: Icon(
                                             Icons.delete_outline,
-                                            color: Colors.redAccent,
+                                            color: c.danger,
                                             size: 20,
                                           ),
                                           onPressed: _isSubmitting
@@ -523,21 +515,17 @@ class _CartScreenState extends State<CartScreen> {
                                       children: [
                                         Text(
                                           '${formatStorePrice(item.lineTotal)} TMT',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w900,
+                                          style: AppTheme.displayStyle(
                                             fontSize: 16,
-                                            color: isDark
-                                                ? Colors.green[400]
-                                                : Colors.green[700],
+                                            color: c.success,
                                           ),
                                         ),
                                         Container(
                                           decoration: BoxDecoration(
-                                            color: isDark
-                                                ? Colors.grey[850]
-                                                : Colors.grey[100],
+                                            color: c.surfaceSubtle,
                                             borderRadius:
                                                 BorderRadius.circular(10),
+                                            border: Border.all(color: c.border),
                                           ),
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
@@ -549,8 +537,9 @@ class _CartScreenState extends State<CartScreen> {
                                                   minWidth: 34,
                                                   minHeight: 34,
                                                 ),
-                                                icon: const Icon(Icons.remove,
-                                                    size: 18),
+                                                icon: Icon(Icons.remove,
+                                                    size: 18,
+                                                    color: c.textPrimary),
                                                 onPressed: _isSubmitting
                                                     ? null
                                                     : () => storeCart.decrement(
@@ -558,9 +547,9 @@ class _CartScreenState extends State<CartScreen> {
                                               ),
                                               Text(
                                                 '${item.quantity}',
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
+                                                style: AppTheme.displayStyle(
                                                   fontSize: 14,
+                                                  color: c.textPrimary,
                                                 ),
                                               ),
                                               IconButton(
@@ -570,8 +559,9 @@ class _CartScreenState extends State<CartScreen> {
                                                   minWidth: 34,
                                                   minHeight: 34,
                                                 ),
-                                                icon: const Icon(Icons.add,
-                                                    size: 18),
+                                                icon: Icon(Icons.add,
+                                                    size: 18,
+                                                    color: c.textPrimary),
                                                 onPressed: _isSubmitting
                                                     ? null
                                                     : () => storeCart.increment(
@@ -595,9 +585,11 @@ class _CartScreenState extends State<CartScreen> {
 
                     // БЛОК ДОСТАВКИ (только доставка + автоподстановка адреса профиля)
                     Card(
-                      color: Theme.of(context).cardColor,
+                      color: c.surface,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                        side: BorderSide(color: c.border, width: 1),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
@@ -607,15 +599,13 @@ class _CartScreenState extends State<CartScreen> {
                             Row(
                               children: [
                                 Icon(Icons.local_shipping_outlined,
-                                    color: Colors.blue[700], size: 20),
+                                    color: c.accentText, size: 20),
                                 const SizedBox(width: 8),
                                 Text(
                                   'Доставка',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
+                                  style: AppTheme.displayStyle(
                                     fontSize: 15,
-                                    color:
-                                        isDark ? Colors.white : Colors.black87,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                               ],
@@ -623,26 +613,20 @@ class _CartScreenState extends State<CartScreen> {
                             const SizedBox(height: 12),
                             TextField(
                               controller: _addressCtrl,
-                              style: TextStyle(
-                                  color:
-                                      isDark ? Colors.white : Colors.black87),
+                              style: TextStyle(color: c.textPrimary),
                               decoration: const InputDecoration(
                                 labelText: 'Адрес доставки *',
                                 prefixIcon: Icon(Icons.location_on_outlined),
-                                border: OutlineInputBorder(),
                               ),
                             ),
                             const SizedBox(height: 12),
                             TextField(
                               controller: _commentCtrl,
                               maxLines: 2,
-                              style: TextStyle(
-                                  color:
-                                      isDark ? Colors.white : Colors.black87),
+                              style: TextStyle(color: c.textPrimary),
                               decoration: const InputDecoration(
                                 labelText:
                                     'Комментарий к заказу (необязательно)',
-                                border: OutlineInputBorder(),
                               ),
                             ),
                           ],
@@ -657,13 +641,14 @@ class _CartScreenState extends State<CartScreen> {
                         _maxDiscountPercent > 0 &&
                         _clientBonuses > 0)
                       Card(
-                        color: Theme.of(context).cardColor,
+                        color: c.surface,
+                        elevation: 0,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusCard),
                           side: BorderSide(
-                            color: _useBonuses
-                                ? Colors.orange.withOpacity(0.55)
-                                : Colors.transparent,
+                            color: _useBonuses ? c.accent : c.border,
+                            width: _useBonuses ? 1.4 : 1,
                           ),
                         ),
                         child: Padding(
@@ -671,21 +656,22 @@ class _CartScreenState extends State<CartScreen> {
                           child: Column(
                             children: [
                               SwitchListTile(
-                                secondary: const Icon(Icons.stars_rounded,
-                                    color: Colors.orange, size: 28),
+                                secondary: Icon(Icons.stars_rounded,
+                                    color: c.warning, size: 26),
                                 title: Text(
                                   'Списать бонусы',
                                   style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color:
-                                        isDark ? Colors.white : Colors.black87,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                                 subtitle: Text(
                                   'Баланс: $_clientBonuses • Можно списать до $maxAllowed (${_maxDiscountPercent == 100 ? 'до 100%' : 'до $_maxDiscountPercent%'})',
-                                  style: const TextStyle(fontSize: 12),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: c.textSecondary,
+                                  ),
                                 ),
-                                activeColor: Colors.orange,
                                 value: _useBonuses && canUseBonuses,
                                 onChanged: (canUseBonuses && !_isSubmitting)
                                     ? (val) {
@@ -725,46 +711,25 @@ class _CartScreenState extends State<CartScreen> {
                                               onChanged: (v) =>
                                                   _onBonusesTextChanged(
                                                       v, maxAllowed),
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                color: isDark
-                                                    ? Colors.white
-                                                    : Colors.black87,
+                                              style: AppTheme.displayStyle(
+                                                fontSize: 15,
+                                                color: c.textPrimary,
                                               ),
                                               decoration: InputDecoration(
                                                 labelText:
                                                     'Сколько бонусов списать',
                                                 isDense: true,
-                                                border:
-                                                    const OutlineInputBorder(),
                                                 suffixText: 'из $maxAllowed',
                                               ),
                                             ),
                                           ),
                                           const SizedBox(width: 8),
                                           ElevatedButton(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor:
-                                                  Colors.orange[700],
-                                              foregroundColor: Colors.white,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 14,
-                                                      vertical: 14),
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                            ),
                                             onPressed: _isSubmitting
                                                 ? null
                                                 : () => _setSelectedBonuses(
                                                     maxAllowed, maxAllowed),
-                                            child: const Text(
-                                              'Макс',
-                                              style: TextStyle(
-                                                  fontWeight: FontWeight.bold),
-                                            ),
+                                            child: const Text('Макс'),
                                           ),
                                         ],
                                       ),
@@ -773,7 +738,7 @@ class _CartScreenState extends State<CartScreen> {
                                           value: bonusesToUse.toDouble(),
                                           min: 0,
                                           max: maxAllowed.toDouble(),
-                                          activeColor: Colors.orange,
+                                          activeColor: c.accent,
                                           onChanged: _isSubmitting
                                               ? null
                                               : (val) => _setSelectedBonuses(
@@ -790,7 +755,7 @@ class _CartScreenState extends State<CartScreen> {
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
-                                              color: Colors.orange[700],
+                                              color: c.warning,
                                             ),
                                           ),
                                         ),
@@ -798,9 +763,7 @@ class _CartScreenState extends State<CartScreen> {
                                         'Останется на счету: $remainingBonuses бонусов',
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: isDark
-                                              ? Colors.white60
-                                              : Colors.blueGrey[600],
+                                          color: c.textSecondary,
                                         ),
                                       ),
                                     ],
@@ -815,9 +778,11 @@ class _CartScreenState extends State<CartScreen> {
 
                     // ЧЁТКАЯ ФИНАНСОВАЯ РАЗБИВКА (ДЕНЬГИ VS БОНУСЫ)
                     Card(
-                      color: Theme.of(context).cardColor,
+                      color: c.surface,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                        side: BorderSide(color: c.border, width: 1),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
@@ -827,11 +792,13 @@ class _CartScreenState extends State<CartScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Товары:',
-                                    style: TextStyle(color: Colors.grey)),
+                                Text('Товары:',
+                                    style: TextStyle(color: c.textSecondary)),
                                 Text('${formatStorePrice(subtotal)} TMT',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold)),
+                                    style: AppTheme.displayStyle(
+                                      fontSize: 15,
+                                      color: c.textPrimary,
+                                    )),
                               ],
                             ),
                             if (bonusesToUse > 0) ...[
@@ -840,13 +807,13 @@ class _CartScreenState extends State<CartScreen> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Оплата бонусами:',
-                                      style: TextStyle(color: Colors.orange)),
+                                  Text('Оплата бонусами:',
+                                      style: TextStyle(color: c.warning)),
                                   Text(
                                     '−$bonusesToUse',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.orange,
+                                    style: AppTheme.displayStyle(
+                                      fontSize: 15,
+                                      color: c.warning,
                                     ),
                                   ),
                                 ],
@@ -857,9 +824,7 @@ class _CartScreenState extends State<CartScreen> {
                                   'Останется на счету: $remainingBonuses бонусов',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: isDark
-                                        ? Colors.white54
-                                        : Colors.grey[600],
+                                    color: c.textSecondary,
                                   ),
                                 ),
                               ),
@@ -870,20 +835,18 @@ class _CartScreenState extends State<CartScreen> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 12, vertical: 10),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.withOpacity(0.14),
+                                  color: c.success.withOpacity(0.14),
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                      color: Colors.green.withOpacity(0.45)),
+                                      color: c.success.withOpacity(0.45)),
                                 ),
                                 child: Text(
                                   'Заказ полностью оплачивается бонусами (к доплате 0 TMT)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w600,
                                     fontSize: 13,
-                                    color: isDark
-                                        ? Colors.green[300]
-                                        : Colors.green[800],
+                                    color: c.success,
                                   ),
                                 ),
                               )
@@ -897,20 +860,18 @@ class _CartScreenState extends State<CartScreen> {
                                       usedAllAvailable
                                           ? 'К доплате деньгами:'
                                           : 'К оплате деньгами:',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 15,
-                                        fontWeight: FontWeight.bold,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.textPrimary,
                                       ),
                                     ),
                                   ),
                                   Text(
                                     '${formatStorePrice(cashToPay)} TMT',
-                                    style: TextStyle(
+                                    style: AppTheme.displayStyle(
                                       fontSize: 20,
-                                      fontWeight: FontWeight.w900,
-                                      color: isDark
-                                          ? Colors.green[400]
-                                          : Colors.green[700],
+                                      color: c.success,
                                     ),
                                   ),
                                 ],
@@ -923,39 +884,22 @@ class _CartScreenState extends State<CartScreen> {
                 ),
           bottomNavigationBar: items.isEmpty
               ? null
-              : SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: SizedBox(
-                      height: 52,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green[700],
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: _isSubmitting ? null : _submitOrder,
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(
-                                isFullyPaidByBonuses
-                                    ? 'ОФОРМИТЬ ЗАКАЗ • ОПЛАЧЕНО БОНУСАМИ'
-                                    : 'ОФОРМИТЬ ЗАКАЗ • ${formatStorePrice(cashToPay)} TMT',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 14,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
+              : Container(
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    border: Border(top: BorderSide(color: c.border, width: 1)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                      child: AppButton(
+                        label: isFullyPaidByBonuses
+                            ? 'Оформить заказ • Оплачено бонусами'
+                            : 'Оформить заказ • ${formatStorePrice(cashToPay)} TMT',
+                        variant: AppButtonVariant.success,
+                        isLoading: _isSubmitting,
+                        onPressed: _submitOrder,
                       ),
                     ),
                   ),

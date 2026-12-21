@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import '../utils/store_helper.dart';
+import '../widgets/brand_widgets.dart';
 import 'cart_screen.dart';
 import 'product_details_screen.dart';
 
@@ -245,37 +247,36 @@ class _StoreScreenState extends State<StoreScreen> {
     final driveIds = extractProductDriveIds(data);
     final primaryDriveId = driveIds.isNotEmpty ? driveIds.first : null;
 
+    final c = context.appColors;
     // Максимум 1 дополнительный стикер в углу фото (приоритет: -X% > Хит > Под заказ)
     String? stickerText;
     Color? stickerColor;
     if (discount > 0) {
       stickerText = '-$discount%';
-      stickerColor = Colors.red;
+      stickerColor = c.danger;
     } else if (isHit) {
       stickerText = 'Хит';
-      stickerColor = Colors.deepOrange;
+      stickerColor = c.warning;
     } else if (isOnOrder) {
       stickerText = 'Под заказ';
-      stickerColor = Colors.deepPurple;
+      stickerColor = c.accent;
     }
 
     final card = Card(
-      elevation: 1.5,
+      elevation: 0,
       margin: EdgeInsets.zero,
-      color: Theme.of(context).cardColor,
+      color: c.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: isDark ? Colors.grey[800]! : Colors.grey.shade200,
-        ),
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        side: BorderSide(color: c.border, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () {
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => ProductDetailsScreen(
+            buildAppPageRoute(
+              ProductDetailsScreen(
                 productId: doc.id,
                 data: data,
               ),
@@ -285,17 +286,20 @@ class _StoreScreenState extends State<StoreScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Квадратное фото 1:1 на светлой подложке (BoxFit.contain)
+            // Квадратное фото 1:1 с Hero-переходом в карточку товара
             AspectRatio(
               aspectRatio: 1.0,
-              child: ProductPhotoCardBox(
-                driveFileId: primaryDriveId,
-                isUsed: isUsed,
-                topStickerText: stickerText,
-                topStickerColor: stickerColor,
-                thumbnail: true,
-                enableFullScreenTap: false,
-                borderRadius: BorderRadius.zero,
+              child: Hero(
+                tag: 'product_photo_${doc.id}${fixedWidth != null ? '_hit' : ''}',
+                child: ProductPhotoCardBox(
+                  driveFileId: primaryDriveId,
+                  isUsed: isUsed,
+                  topStickerText: stickerText,
+                  topStickerColor: stickerColor,
+                  thumbnail: true,
+                  enableFullScreenTap: false,
+                  borderRadius: BorderRadius.zero,
+                ),
               ),
             ),
             Expanded(
@@ -312,15 +316,15 @@ class _StoreScreenState extends State<StoreScreen> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           fontSize: 12.5,
                           height: 1.3,
-                          color: isDark ? Colors.white : Colors.black87,
+                          color: c.textPrimary,
                         ),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    // Цена + мелкая перечёркнутая старая цена
+                    // Цена в Exo 2 + мелкая перечёркнутая старая цена
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
@@ -330,12 +334,9 @@ class _StoreScreenState extends State<StoreScreen> {
                             '${formatStorePrice(price)} TMT',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
+                            style: AppTheme.displayStyle(
                               fontSize: 15,
-                              color: isDark
-                                  ? Colors.green[400]
-                                  : Colors.green[700],
+                              color: c.success,
                             ),
                           ),
                         ),
@@ -346,9 +347,9 @@ class _StoreScreenState extends State<StoreScreen> {
                               formatStorePrice(oldPrice),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: Colors.grey,
+                                color: c.textSecondary,
                                 decoration: TextDecoration.lineThrough,
                               ),
                             ),
@@ -371,14 +372,14 @@ class _StoreScreenState extends State<StoreScreen> {
                               style: ElevatedButton.styleFrom(
                                 padding: EdgeInsets.zero,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(9),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                               child: const Text(
                                 'Нет в наличии',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -391,12 +392,12 @@ class _StoreScreenState extends State<StoreScreen> {
                             height: 32,
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.blue[700],
+                                backgroundColor: c.accent,
                                 foregroundColor: Colors.white,
                                 elevation: 0,
                                 padding: EdgeInsets.zero,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(9),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                               onPressed: () => storeCart.addProduct(doc.id, data),
@@ -404,7 +405,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                 '+ В корзину',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -414,8 +415,8 @@ class _StoreScreenState extends State<StoreScreen> {
                         return Container(
                           height: 32,
                           decoration: BoxDecoration(
-                            color: Colors.blue[700],
-                            borderRadius: BorderRadius.circular(9),
+                            color: c.accent,
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -576,16 +577,11 @@ class _StoreScreenState extends State<StoreScreen> {
                 ? (catNameById[_selectedCategoryId!] ?? '')
                 : '';
 
+            final c = context.appColors;
             return Scaffold(
-              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              backgroundColor: c.background,
               appBar: AppBar(
-                backgroundColor: Theme.of(context).cardColor,
-                foregroundColor: isDark ? Colors.white : Colors.black87,
-                elevation: 0.5,
-                title: const Text(
-                  'Магазин техники',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
+                title: const Text('Магазин техники'),
                 actions: [
                   AnimatedBuilder(
                     animation: storeCart,
@@ -595,14 +591,14 @@ class _StoreScreenState extends State<StoreScreen> {
                         tooltip: 'Корзина',
                         icon: Badge(
                           isLabelVisible: count > 0,
+                          backgroundColor: c.accent,
                           label: Text('$count'),
                           child: const Icon(Icons.shopping_cart_outlined),
                         ),
                         onPressed: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(
-                                builder: (_) => const CartScreen()),
+                            buildAppPageRoute(const CartScreen()),
                           );
                         },
                       );
@@ -619,38 +615,27 @@ class _StoreScreenState extends State<StoreScreen> {
                       Container(
                         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                         decoration: BoxDecoration(
-                          color: Theme.of(context).cardColor,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black
-                                  .withOpacity(isDark ? 0.25 : 0.04),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
+                          color: c.surface,
+                          border: Border(
+                            bottom: BorderSide(color: c.border, width: 1),
+                          ),
                         ),
                         child: Column(
                           children: [
                             // Живой поиск
                             TextField(
                               controller: _searchController,
-                              style: TextStyle(
-                                  color:
-                                      isDark ? Colors.white : Colors.black87),
+                              style: TextStyle(color: c.textPrimary),
                               onChanged: (val) => setState(() =>
                                   _searchQuery = val.trim().toLowerCase()),
                               decoration: InputDecoration(
                                 hintText: 'Поиск по названию или артикулу...',
                                 hintStyle: TextStyle(
                                   fontSize: 13,
-                                  color:
-                                      isDark ? Colors.white54 : Colors.grey,
+                                  color: c.textSecondary,
                                 ),
-                                prefixIcon: Icon(Icons.search,
-                                    size: 20,
-                                    color: isDark
-                                        ? Colors.white54
-                                        : Colors.grey),
+                                prefixIcon: Icon(Icons.search_rounded,
+                                    size: 20, color: c.textSecondary),
                                 suffixIcon: _searchQuery.isNotEmpty
                                     ? IconButton(
                                         icon:
@@ -661,17 +646,9 @@ class _StoreScreenState extends State<StoreScreen> {
                                         },
                                       )
                                     : null,
-                                filled: true,
-                                fillColor: isDark
-                                    ? Colors.grey[850]
-                                    : Colors.grey[100],
                                 isDense: true,
                                 contentPadding:
                                     const EdgeInsets.symmetric(vertical: 10),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide.none,
-                                ),
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -692,23 +669,24 @@ class _StoreScreenState extends State<StoreScreen> {
                                         child: Text(
                                           label,
                                           style: TextStyle(
-                                            fontWeight: FontWeight.bold,
+                                            fontWeight: FontWeight.w600,
                                             fontSize: 12,
                                             color: selected
                                                 ? Colors.white
-                                                : (isDark
-                                                    ? Colors.white70
-                                                    : Colors.black87),
+                                                : c.textPrimary,
                                           ),
                                         ),
                                       ),
                                       selected: selected,
                                       selectedColor: cond == 'Б/У'
-                                          ? Colors.orange[800]
-                                          : Colors.blue[700],
-                                      backgroundColor: isDark
-                                          ? Colors.grey[850]
-                                          : Colors.grey[100],
+                                          ? c.warning
+                                          : c.accent,
+                                      backgroundColor: c.surfaceSubtle,
+                                      side: BorderSide(
+                                        color: selected
+                                            ? Colors.transparent
+                                            : c.border,
+                                      ),
                                       showCheckmark: false,
                                       onSelected: (_) => setState(
                                           () => _conditionFilter = cond),
@@ -728,17 +706,17 @@ class _StoreScreenState extends State<StoreScreen> {
                                   Padding(
                                     padding: const EdgeInsets.only(right: 8),
                                     child: ActionChip(
-                                      avatar: const Icon(Icons.menu,
+                                      avatar: const Icon(Icons.menu_rounded,
                                           size: 16, color: Colors.white),
                                       label: const Text(
                                         'Каталог',
                                         style: TextStyle(
                                           color: Colors.white,
-                                          fontWeight: FontWeight.bold,
+                                          fontWeight: FontWeight.w600,
                                           fontSize: 12,
                                         ),
                                       ),
-                                      backgroundColor: Colors.blueGrey[800],
+                                      backgroundColor: c.accent,
                                       side: BorderSide.none,
                                       onPressed: () => _openCatalogSheet(
                                         allCategories,
@@ -785,7 +763,21 @@ class _StoreScreenState extends State<StoreScreen> {
                       Expanded(
                         child: prodSnap.connectionState ==
                                 ConnectionState.waiting
-                            ? const Center(child: CircularProgressIndicator())
+                            ? GridView.builder(
+                                padding: const EdgeInsets.all(12),
+                                itemCount: 6,
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 10,
+                                  mainAxisSpacing: 10,
+                                  mainAxisExtent: 260,
+                                ),
+                                itemBuilder: (_, __) => const AppShimmerBox(
+                                  height: 260,
+                                  borderRadius: 12,
+                                ),
+                              )
                             : filtered.isEmpty
                                 ? Center(
                                     child: Padding(
@@ -982,16 +974,15 @@ class _StoreScreenState extends State<StoreScreen> {
                         builder: (_, __) {
                           if (storeCart.isEmpty) return const SizedBox.shrink();
                           return Material(
-                            elevation: 6,
-                            borderRadius: BorderRadius.circular(14),
-                            color: Colors.green[700],
+                            elevation: 3,
+                            borderRadius: BorderRadius.circular(12),
+                            color: c.accent,
                             child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(12),
                               onTap: () {
                                 Navigator.push(
                                   context,
-                                  MaterialPageRoute(
-                                      builder: (_) => const CartScreen()),
+                                  buildAppPageRoute(const CartScreen()),
                                 );
                               },
                               child: Padding(
@@ -1005,14 +996,13 @@ class _StoreScreenState extends State<StoreScreen> {
                                     Expanded(
                                       child: Text(
                                         'Корзина (${storeCart.totalCount}) • ${formatStorePrice(storeCart.subtotal)} TMT',
-                                        style: const TextStyle(
+                                        style: AppTheme.displayStyle(
                                           color: Colors.white,
-                                          fontWeight: FontWeight.w900,
                                           fontSize: 15,
                                         ),
                                       ),
                                     ),
-                                    const Icon(Icons.arrow_forward,
+                                    const Icon(Icons.arrow_forward_rounded,
                                         color: Colors.white, size: 20),
                                   ],
                                 ),
