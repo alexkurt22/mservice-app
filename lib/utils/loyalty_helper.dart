@@ -67,7 +67,7 @@ Uri buildSmsUri(String phone, String body) {
 Future<Map<String, dynamic>> loadLoyaltySettings() async {
   bool isWelcomeEnabled = false;
   int welcomePoints = 0;
-  int maxDiscountPercent = 30;
+  int maxDiscountPercent = 100;
   int punchCycle = 5;
   String inviteSmsTemplate = defaultInviteSmsTemplate;
 
@@ -81,7 +81,7 @@ Future<Map<String, dynamic>> loadLoyaltySettings() async {
       isWelcomeEnabled = data['is_welcome_bonus_enabled'] == true;
       welcomePoints = ((data['welcome_points'] ?? 0) as num).toInt();
       maxDiscountPercent =
-          ((data['max_discount_percent'] ?? 30) as num).toInt().clamp(0, 100);
+          ((data['max_discount_percent'] ?? 100) as num).toInt().clamp(0, 100);
       final rawCycle = ((data['punch_cycle'] ?? 5) as num).toInt();
       punchCycle = rawCycle >= 2 ? rawCycle : 5;
       final rawTpl = (data['invite_sms_template'] ?? '').toString().trim();

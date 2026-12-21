@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/loyalty_helper.dart';
 import '../utils/store_helper.dart';
 import 'my_orders_screen.dart';
 
 /// Экран корзины и оформления заказа магазина (`orders` с `is_from_store: true`).
+/// Поддерживает выбор произвольной суммы бонусов (0..maxAllowed) и 100% оплату бонусами.
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
 
@@ -17,16 +19,20 @@ class CartScreen extends StatefulWidget {
 class _CartScreenState extends State<CartScreen> {
   final TextEditingController _addressCtrl = TextEditingController();
   final TextEditingController _commentCtrl = TextEditingController();
+  final TextEditingController _bonusesCtrl = TextEditingController();
 
   String _deliveryType = 'pickup'; // 'pickup' | 'delivery'
   bool _useBonuses = false;
+  int _selectedBonuses = 0;
+  String? _bonusClampHint;
+
   bool _isLoadingUser = true;
   bool _isSubmitting = false;
 
   String _clientPhone = '';
   String _clientName = 'Клиент';
   int _clientBonuses = 0;
-  int _maxDiscountPercent = 30;
+  int _maxDiscountPercent = 100;
 
   @override
   void initState() {
@@ -38,6 +44,7 @@ class _CartScreenState extends State<CartScreen> {
   void dispose() {
     _addressCtrl.dispose();
     _commentCtrl.dispose();
+    _bonusesCtrl.dispose();
     super.dispose();
   }
 
@@ -87,7 +94,7 @@ class _CartScreenState extends State<CartScreen> {
           _clientPhone = phone;
           _clientName = name;
           _clientBonuses = bonuses;
-          _maxDiscountPercent = cfg['max_discount_percent'] as int? ?? 30;
+          _maxDiscountPercent = cfg['max_discount_percent'] as int? ?? 100;
           if (address.isNotEmpty && _addressCtrl.text.trim().isEmpty) {
             _addressCtrl.text = address;
           }
@@ -100,12 +107,51 @@ class _CartScreenState extends State<CartScreen> {
     }
   }
 
-  int _calcMaxUsableBonuses(double subtotal) {
+  int _calcMaxAllowed(double subtotal) {
     if (_clientBonuses <= 0 || _maxDiscountPercent <= 0 || subtotal <= 0) {
       return 0;
     }
     final byPercent = ((subtotal * _maxDiscountPercent) / 100.0).floor();
     return math.min(_clientBonuses, math.max(0, byPercent));
+  }
+
+  void _setSelectedBonuses(int value, int maxAllowed, {String? hint}) {
+    final clamped = value.clamp(0, maxAllowed);
+    setState(() {
+      _selectedBonuses = clamped;
+      _bonusClampHint = hint;
+      final str = clamped.toString();
+      if (_bonusesCtrl.text != str) {
+        _bonusesCtrl.text = str;
+        _bonusesCtrl.selection = TextSelection.fromPosition(
+          TextPosition(offset: _bonusesCtrl.text.length),
+        );
+      }
+    });
+  }
+
+  void _onBonusesTextChanged(String raw, int maxAllowed) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) {
+      setState(() {
+        _selectedBonuses = 0;
+        _bonusClampHint = null;
+      });
+      return;
+    }
+    final parsed = int.tryParse(digits) ?? 0;
+    if (parsed > maxAllowed) {
+      _setSelectedBonuses(
+        maxAllowed,
+        maxAllowed,
+        hint: 'Максимум для этого заказа: $maxAllowed бонусов',
+      );
+    } else {
+      setState(() {
+        _selectedBonuses = parsed;
+        _bonusClampHint = null;
+      });
+    }
   }
 
   Future<void> _submitOrder() async {
@@ -114,7 +160,6 @@ class _CartScreenState extends State<CartScreen> {
     String activePhone = _clientPhone;
     String activeName = _clientName;
 
-    // Повторное чтение из SharedPreferences, если состояние ещё не успело подгрузиться
     if (activePhone.isEmpty) {
       final prefs = await SharedPreferences.getInstance();
       activePhone = await _resolvePhoneFromPrefs(prefs);
@@ -159,23 +204,25 @@ class _CartScreenState extends State<CartScreen> {
       final db = FirebaseFirestore.instance;
       final cartItems = storeCart.items;
       final double subtotal = storeCart.subtotal;
-      final int requestedBonuses =
-          _useBonuses ? _calcMaxUsableBonuses(subtotal) : 0;
+      final int maxAllowedLocal = _calcMaxAllowed(subtotal);
+      final int requestedBonuses = _useBonuses
+          ? _selectedBonuses.clamp(0, maxAllowedLocal)
+          : 0;
 
-      final String summaryProblem = cartItems
-          .map((i) => '${i.name} (x${i.quantity})')
-          .join(', ');
+      final String summaryProblem =
+          cartItems.map((i) => '${i.name} (x${i.quantity})').join(', ');
       final String comment = _commentCtrl.text.trim();
 
       final clientRef = db.collection('clients').doc(activePhone);
       final orderRef = db.collection('orders').doc();
 
       await db.runTransaction((tx) async {
-        // 1. Читаем клиента и все товары ДО любых записей (требование Firestore Transaction)
+        // 1. Все чтения строго ДО любых записей (требование Firestore Transaction)
         final clientSnap = await tx.get(clientRef);
         final clientData = clientSnap.data();
         final int freshBonuses = getClientBonuses(clientData);
-        final String dbClientName = (clientData?['name'] ?? '').toString().trim();
+        final String dbClientName =
+            (clientData?['name'] ?? '').toString().trim();
         final String orderClientName =
             dbClientName.isNotEmpty ? dbClientName : activeName;
 
@@ -183,18 +230,20 @@ class _CartScreenState extends State<CartScreen> {
             ? ((subtotal * _maxDiscountPercent) / 100.0).floor()
             : 0;
         final int actualBonusesUsed = requestedBonuses > 0
-            ? math.min(requestedBonuses, math.min(freshBonuses, maxByPercent))
+            ? math.min(
+                requestedBonuses,
+                math.min(freshBonuses, math.max(0, maxByPercent)),
+              )
             : 0;
-        final double finalPrice = math.max(0, subtotal - actualBonusesUsed);
+        final double cashDue = math.max(0.0, subtotal - actualBonusesUsed);
 
-        // Читаем текущие документы товаров для безопасного обновления stock (если in_stock)
         final productSnaps = <String, DocumentSnapshot>{};
         for (final item in cartItems) {
           final pRef = db.collection('products').doc(item.productId);
           productSnaps[item.productId] = await tx.get(pRef);
         }
 
-        // 2. Списываем бонусы + пишем в bonus_history
+        // 2. Списание ровно выбранного количества бонусов + bonus_history
         if (actualBonusesUsed > 0) {
           tx.set(
             clientRef,
@@ -209,7 +258,7 @@ class _CartScreenState extends State<CartScreen> {
           });
         }
 
-        // 3. Обновляем адрес клиента, если выбрана доставка и адрес введён
+        // 3. Сохраняем адрес доставки в профиль клиента
         if (_deliveryType == 'delivery' && address.isNotEmpty) {
           tx.set(
             clientRef,
@@ -218,8 +267,7 @@ class _CartScreenState extends State<CartScreen> {
           );
         }
 
-        // 4. Аккуратно уменьшаем stock для товаров "В наличии" только если он реально задан и > 0
-        // (не падаем, не уводим в минус и не меняем availability на out_of_stock)
+        // 4. Аккуратно уменьшаем stock для товаров "В наличии" только если stock > 0
         for (final item in cartItems) {
           final pSnap = productSnaps[item.productId];
           if (pSnap != null && pSnap.exists && pSnap.data() != null) {
@@ -238,7 +286,7 @@ class _CartScreenState extends State<CartScreen> {
           }
         }
 
-        // 5. Создаём заказ в orders с is_from_store: true
+        // 5. Создаём заказ в orders с явным разделением total_price / bonuses_used / cash_due
         tx.set(orderRef, {
           'phone': activePhone,
           'client_name': orderClientName,
@@ -253,8 +301,12 @@ class _CartScreenState extends State<CartScreen> {
           if (comment.isNotEmpty) 'client_comment': comment,
           'store_items': cartItems.map((i) => i.toOrderItemMap()).toList(),
           'subtotal': subtotal,
+          'total_price': subtotal,
           'bonuses_used': actualBonusesUsed,
-          'price': finalPrice,
+          'bonuses_refunded': false,
+          'cash_due': cashDue,
+          'price': formatStorePrice(cashDue),
+          'price_num': cashDue,
           'has_unread_update': false,
           'created_at': FieldValue.serverTimestamp(),
         });
@@ -333,9 +385,17 @@ class _CartScreenState extends State<CartScreen> {
       builder: (context, _) {
         final items = storeCart.items;
         final double subtotal = storeCart.subtotal;
-        final int maxBonuses = _calcMaxUsableBonuses(subtotal);
-        final int bonusesToApply = _useBonuses ? maxBonuses : 0;
-        final double finalTotal = math.max(0, subtotal - bonusesToApply);
+        final int maxAllowed = _calcMaxAllowed(subtotal);
+        final bool canUseBonuses = _maxDiscountPercent > 0 && maxAllowed > 0;
+        final int bonusesToUse = (_useBonuses && canUseBonuses)
+            ? _selectedBonuses.clamp(0, maxAllowed)
+            : 0;
+        final double cashToPay = math.max(0.0, subtotal - bonusesToUse);
+        final int remainingBonuses = math.max(0, _clientBonuses - bonusesToUse);
+        final bool isFullyPaidByBonuses =
+            bonusesToUse > 0 && cashToPay < 0.009;
+        final bool usedAllAvailable =
+            bonusesToUse > 0 && bonusesToUse == maxAllowed;
 
         return Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -631,7 +691,8 @@ class _CartScreenState extends State<CartScreen> {
                                   color:
                                       isDark ? Colors.white : Colors.black87),
                               decoration: const InputDecoration(
-                                labelText: 'Комментарий к заказу (необязательно)',
+                                labelText:
+                                    'Комментарий к заказу (необязательно)',
                                 border: OutlineInputBorder(),
                               ),
                             ),
@@ -642,40 +703,168 @@ class _CartScreenState extends State<CartScreen> {
 
                     const SizedBox(height: 10),
 
-                    // СПИСАНИЕ БОНУСОВ
-                    if (!_isLoadingUser)
+                    // СПИСАНИЕ БОНУСОВ (с произвольной суммой 0..maxAllowed)
+                    if (!_isLoadingUser &&
+                        _maxDiscountPercent > 0 &&
+                        _clientBonuses > 0)
                       Card(
                         color: Theme.of(context).cardColor,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                            color: _useBonuses
+                                ? Colors.orange.withOpacity(0.55)
+                                : Colors.transparent,
+                          ),
                         ),
-                        child: SwitchListTile(
-                          secondary: const Icon(Icons.stars_rounded,
-                              color: Colors.orange, size: 28),
-                          title: Text(
-                            'Списать бонусы',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Column(
+                            children: [
+                              SwitchListTile(
+                                secondary: const Icon(Icons.stars_rounded,
+                                    color: Colors.orange, size: 28),
+                                title: Text(
+                                  'Списать бонусы',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color:
+                                        isDark ? Colors.white : Colors.black87,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  'Баланс: $_clientBonuses • Можно списать до $maxAllowed (${_maxDiscountPercent == 100 ? 'до 100%' : 'до $_maxDiscountPercent%'})',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                activeColor: Colors.orange,
+                                value: _useBonuses && canUseBonuses,
+                                onChanged: (canUseBonuses && !_isSubmitting)
+                                    ? (val) {
+                                        if (val) {
+                                          setState(() => _useBonuses = true);
+                                          _setSelectedBonuses(
+                                              maxAllowed, maxAllowed);
+                                        } else {
+                                          setState(() {
+                                            _useBonuses = false;
+                                            _bonusClampHint = null;
+                                          });
+                                        }
+                                      }
+                                    : null,
+                              ),
+                              if (_useBonuses && canUseBonuses)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: TextField(
+                                              controller: _bonusesCtrl,
+                                              enabled: !_isSubmitting,
+                                              keyboardType:
+                                                  TextInputType.number,
+                                              inputFormatters: [
+                                                FilteringTextInputFormatter
+                                                    .digitsOnly,
+                                              ],
+                                              onChanged: (v) =>
+                                                  _onBonusesTextChanged(
+                                                      v, maxAllowed),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : Colors.black87,
+                                              ),
+                                              decoration: InputDecoration(
+                                                labelText:
+                                                    'Сколько бонусов списать',
+                                                isDense: true,
+                                                border:
+                                                    const OutlineInputBorder(),
+                                                suffixText: 'из $maxAllowed',
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  Colors.orange[700],
+                                              foregroundColor: Colors.white,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 14,
+                                                      vertical: 14),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                            onPressed: _isSubmitting
+                                                ? null
+                                                : () => _setSelectedBonuses(
+                                                    maxAllowed, maxAllowed),
+                                            child: const Text(
+                                              'Макс',
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (maxAllowed > 0)
+                                        Slider(
+                                          value: bonusesToUse.toDouble(),
+                                          min: 0,
+                                          max: maxAllowed.toDouble(),
+                                          activeColor: Colors.orange,
+                                          onChanged: _isSubmitting
+                                              ? null
+                                              : (val) => _setSelectedBonuses(
+                                                    val.round(),
+                                                    maxAllowed,
+                                                  ),
+                                        ),
+                                      if (_bonusClampHint != null)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 4),
+                                          child: Text(
+                                            _bonusClampHint!,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.orange[700],
+                                            ),
+                                          ),
+                                        ),
+                                      Text(
+                                        'Останется на счету: $remainingBonuses бонусов',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: isDark
+                                              ? Colors.white60
+                                              : Colors.blueGrey[600],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                           ),
-                          subtitle: Text(
-                            maxBonuses > 0
-                                ? 'Доступно к списанию: $maxBonuses бонусов (баланс: $_clientBonuses, до $_maxDiscountPercent% от суммы)'
-                                : 'Баланс: $_clientBonuses бонусов (скидка до $_maxDiscountPercent%)',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          activeColor: Colors.orange,
-                          value: _useBonuses && maxBonuses > 0,
-                          onChanged: (maxBonuses > 0 && !_isSubmitting)
-                              ? (val) => setState(() => _useBonuses = val)
-                              : null,
                         ),
                       ),
 
                     const SizedBox(height: 12),
 
-                    // ИТОГО
+                    // ЧЁТКАЯ ФИНАНСОВАЯ РАЗБИВКА (ДЕНЬГИ VS БОНУСЫ)
                     Card(
                       color: Theme.of(context).cardColor,
                       shape: RoundedRectangleBorder(
@@ -684,6 +873,7 @@ class _CartScreenState extends State<CartScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -695,16 +885,16 @@ class _CartScreenState extends State<CartScreen> {
                                         fontWeight: FontWeight.bold)),
                               ],
                             ),
-                            if (bonusesToApply > 0) ...[
+                            if (bonusesToUse > 0) ...[
                               const SizedBox(height: 6),
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Скидка бонусами:',
+                                  const Text('Оплата бонусами:',
                                       style: TextStyle(color: Colors.orange)),
                                   Text(
-                                    '-$bonusesToApply TMT',
+                                    '−$bonusesToUse',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: Colors.orange,
@@ -712,30 +902,70 @@ class _CartScreenState extends State<CartScreen> {
                                   ),
                                 ],
                               ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  'Останется на счету: $remainingBonuses бонусов',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? Colors.white54
+                                        : Colors.grey[600],
+                                  ),
+                                ),
+                              ),
                             ],
                             const Divider(height: 20),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'Итого к оплате:',
+                            if (isFullyPaidByBonuses)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.withOpacity(0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: Colors.green.withOpacity(0.45)),
+                                ),
+                                child: Text(
+                                  'Заказ полностью оплачивается бонусами (к доплате 0 TMT)',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 16,
                                     fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  '${formatStorePrice(finalTotal)} TMT',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13,
                                     color: isDark
-                                        ? Colors.green[400]
-                                        : Colors.green[700],
+                                        ? Colors.green[300]
+                                        : Colors.green[800],
                                   ),
                                 ),
-                              ],
-                            ),
+                              )
+                            else
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      usedAllAvailable
+                                          ? 'К доплате деньгами:'
+                                          : 'К оплате деньгами:',
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${formatStorePrice(cashToPay)} TMT',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w900,
+                                      color: isDark
+                                          ? Colors.green[400]
+                                          : Colors.green[700],
+                                    ),
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
@@ -768,11 +998,13 @@ class _CartScreenState extends State<CartScreen> {
                                 ),
                               )
                             : Text(
-                                'ОФОРМИТЬ ЗАКАЗ • ${formatStorePrice(finalTotal)} TMT',
+                                isFullyPaidByBonuses
+                                    ? 'ОФОРМИТЬ ЗАКАЗ • ОПЛАЧЕНО БОНУСАМИ'
+                                    : 'ОФОРМИТЬ ЗАКАЗ • ${formatStorePrice(cashToPay)} TMT',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  fontSize: 15,
-                                  letterSpacing: 0.5,
+                                  fontSize: 14,
+                                  letterSpacing: 0.4,
                                 ),
                               ),
                       ),

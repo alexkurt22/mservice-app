@@ -66,10 +66,47 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
 
     setState(() => _isLoading = true);
     try {
-      await widget.order.reference.update({
-        'status': 'canceled',
-        'canceled_by': 'client',
-        'has_unread_update': true,
+      final db = FirebaseFirestore.instance;
+      await db.runTransaction((tx) async {
+        final orderSnap = await tx.get(widget.order.reference);
+        if (!orderSnap.exists || orderSnap.data() == null) return;
+        final cur = orderSnap.data() as Map<String, dynamic>;
+        final int bonusesUsed = ((cur['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
+        final bool alreadyRefunded = cur['bonuses_refunded'] == true;
+        final String phone = (cur['phone'] ?? '').toString().trim();
+
+        DocumentReference? clientRef;
+        int currentClientBonuses = 0;
+        if (bonusesUsed > 0 && !alreadyRefunded && phone.isNotEmpty) {
+          clientRef = db.collection('clients').doc(phone);
+          final cSnap = await tx.get(clientRef);
+          final cData = cSnap.data() as Map<String, dynamic>?;
+          currentClientBonuses = ((cData?['bonus_points'] ?? 0) as num?)?.toInt() ?? 0;
+        }
+
+        final Map<String, dynamic> cancelUpdates = {
+          'status': 'canceled',
+          'canceled_by': 'client',
+          'has_unread_update': true,
+          'has_debt': false,
+        };
+
+        if (clientRef != null && bonusesUsed > 0 && !alreadyRefunded) {
+          cancelUpdates['bonuses_refunded'] = true;
+          tx.set(
+            clientRef,
+            {'bonus_points': currentClientBonuses + bonusesUsed},
+            SetOptions(merge: true),
+          );
+          final histRef = clientRef.collection('bonus_history').doc();
+          tx.set(histRef, {
+            'amount': bonusesUsed,
+            'description': 'Возврат бонусов за отменённый заказ',
+            'created_at': FieldValue.serverTimestamp(),
+          });
+        }
+
+        tx.update(widget.order.reference, cancelUpdates);
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -104,10 +141,14 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     final String deliveryLabel = deliveryType == 'delivery'
         ? 'Доставка'
         : (deliveryType == 'pickup' ? 'Самовывоз' : '');
-    final double subtotal = parseStorePrice(data['subtotal']);
+    final double totalSum = parseStorePrice(
+        data['total_price'] ?? data['subtotal'] ?? data['price']);
     final int bonusesUsed =
         ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
-    final double totalPrice = parseStorePrice(data['price']);
+    final bool hasCashDue = data['cash_due'] != null;
+    final double cashDue = hasCashDue
+        ? parseStorePrice(data['cash_due'])
+        : (totalSum - bonusesUsed > 0 ? totalSum - bonusesUsed : 0);
 
     return Padding(
       padding: const EdgeInsets.only(top: 14),
@@ -184,20 +225,35 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                 );
               }),
             ],
-            if (subtotal > 0 || bonusesUsed > 0 || totalPrice > 0) ...[
+            if (totalSum > 0 || bonusesUsed > 0) ...[
               const Divider(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Общая сумма:',
+                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text(
+                    '${formatStorePrice(totalSum)} TMT',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
               if (bonusesUsed > 0)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.only(top: 4),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Списано бонусов:',
+                      const Text('Оплачено бонусами:',
                           style: TextStyle(fontSize: 12, color: Colors.orange)),
                       Text(
-                        '-$bonusesUsed TMT',
+                        '−$bonusesUsed',
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: FontWeight.bold,
                           color: Colors.orange,
                         ),
@@ -205,23 +261,25 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                     ],
                   ),
                 ),
-              if (totalPrice > 0)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Итого:',
-                        style: TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.bold)),
-                    Text(
-                      '${formatStorePrice(totalPrice)} TMT',
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('К оплате деньгами:',
                       style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        color: isDark ? Colors.green[400] : Colors.green[700],
-                      ),
+                          fontSize: 14, fontWeight: FontWeight.bold)),
+                  Text(
+                    cashDue < 0.009
+                        ? '0 TMT (бонусами)'
+                        : '${formatStorePrice(cashDue)} TMT',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: isDark ? Colors.green[400] : Colors.green[700],
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
             ],
           ],
         ),
@@ -413,20 +471,78 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               height: 24,
               thickness: 1,
               color: isDark ? Colors.grey[800] : Colors.grey[300]),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('ИТОГО К ОПЛАТЕ:',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: isDark ? Colors.white : Colors.black87)),
-              Text('${data['price'] ?? 0} TMT',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 20,
-                      color: isDark ? Colors.green[400] : Colors.green)),
-            ],
+          Builder(
+            builder: (_) {
+              final int bonusesUsed =
+                  ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
+              final double totalSum = parseOrderAmount(
+                  data['total_price'] ?? data['subtotal'] ?? data['price_num'] ?? data['price']);
+              final double cashDue = data['cash_due'] != null
+                  ? parseOrderAmount(data['cash_due'])
+                  : (bonusesUsed > 0
+                      ? (totalSum - bonusesUsed > 0 ? totalSum - bonusesUsed : 0)
+                      : totalSum);
+              final double paidCash = parseOrderAmount(
+                  data['paid_cash'] ?? data['paid_amount_num'] ?? data['paid_amount']);
+              final double debtVal = getOrderDebt(data);
+
+              return Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('ОБЩАЯ СУММА:',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: isDark ? Colors.white70 : Colors.blueGrey)),
+                      Text('${formatOrderAmount(totalSum)} TMT',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              color: isDark ? Colors.white : Colors.black87)),
+                    ],
+                  ),
+                  if (bonusesUsed > 0) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Оплачено бонусами:',
+                            style: TextStyle(
+                                color: Colors.orange,
+                                fontWeight: FontWeight.w600)),
+                        Text('−$bonusesUsed',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Colors.orange)),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                          debtVal > 0
+                              ? 'К ОПЛАТЕ ДЕНЬГАМИ:'
+                              : 'ОПЛАЧЕНО ДЕНЬГАМИ:',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: isDark ? Colors.white : Colors.black87)),
+                      Text(
+                          '${formatOrderAmount(debtVal > 0 ? cashDue : (data['paid_cash'] != null || data['paid_amount_num'] != null ? paidCash : cashDue))} TMT',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 20,
+                              color: isDark ? Colors.green[400] : Colors.green)),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
           if (getOrderDebt(data) > 0) ...[
             const SizedBox(height: 10),

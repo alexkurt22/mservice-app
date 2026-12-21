@@ -38,7 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _clientName;
   bool _isLoading = true;
   StreamSubscription<DocumentSnapshot>? _userSubscription;
-  int _maxDiscountPercentUI = 30;
+  int _maxDiscountPercentUI = 100;
 
   @override
   void initState() {
@@ -58,7 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final cfg = await loadLoyaltySettings();
     if (mounted) {
       setState(() {
-        _maxDiscountPercentUI = cfg['max_discount_percent'] as int? ?? 30;
+        _maxDiscountPercentUI = cfg['max_discount_percent'] as int? ?? 100;
       });
     }
   }

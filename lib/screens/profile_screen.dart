@@ -407,7 +407,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         content: SingleChildScrollView(
           child: Text(
             '1. Бонусная система\n'
-            '1 бонус = 1 TMT. Бонусами можно оплатить до ${widget.maxDiscountPercent}% от стоимости услуг. Бонусы нельзя обменять на наличные.\n\n'
+            '${widget.maxDiscountPercent > 0 ? '1 бонус = 1 TMT. Бонусами можно оплатить до ${widget.maxDiscountPercent}% от стоимости заказов и услуг. Бонусы нельзя обменять на наличные.' : '1 бонус = 1 TMT. Бонусы нельзя обменять на наличные.'}\n\n'
             '2. Сроки и диагностика\n'
             'Диагностика проводится бесплатно при согласии на ремонт. Сроки ремонта зависят от сложности и наличия деталей.\n\n'
             '3. Гарантия\n'
@@ -649,7 +649,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Скидка до ${widget.maxDiscountPercent}%.', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                        if (widget.maxDiscountPercent > 0)
+                          Text(
+                            'Оплата бонусами до ${widget.maxDiscountPercent}%',
+                            style: const TextStyle(color: Colors.white54, fontSize: 11),
+                          )
+                        else
+                          const SizedBox.shrink(),
                         Row(
                           children: [
                             GestureDetector(
