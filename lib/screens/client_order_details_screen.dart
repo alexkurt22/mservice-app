@@ -29,7 +29,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     return '$d.$m.$y в $h:$min';
   }
 
-  Future<void> _confirmCancelNewOrder() async {
+  Future<void> _confirmCancelNewOrder({bool isFromStore = false}) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bool? confirm = await showDialog<bool>(
       context: context,
@@ -37,14 +37,16 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
         backgroundColor: Theme.of(context).cardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'Отменить заявку?',
+          isFromStore ? 'Отменить заказ?' : 'Отменить заявку?',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             color: isDark ? Colors.white : Colors.black87,
           ),
         ),
         content: Text(
-          'Вы уверены, что хотите отменить эту заявку? Отмена доступна только пока заказ находится в статусе «Новый».',
+          isFromStore
+              ? 'Вы уверены, что хотите отменить этот заказ из магазина? Если вы использовали бонусы, они автоматически вернутся на ваш счёт.'
+              : 'Вы уверены, что хотите отменить эту заявку? Отмена доступна только пока заказ находится в статусе «Новый».',
           style: TextStyle(color: isDark ? Colors.white70 : Colors.black87),
         ),
         actions: [
@@ -72,12 +74,13 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
         if (!orderSnap.exists || orderSnap.data() == null) return;
         final cur = orderSnap.data() as Map<String, dynamic>;
         final int bonusesUsed = ((cur['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
-        final bool alreadyRefunded = cur['bonuses_refunded'] == true;
+        final bool alreadyHandled = cur['bonuses_refunded'] == true ||
+            cur['bonuses_transferred'] == true;
         final String phone = (cur['phone'] ?? '').toString().trim();
 
         DocumentReference? clientRef;
         int currentClientBonuses = 0;
-        if (bonusesUsed > 0 && !alreadyRefunded && phone.isNotEmpty) {
+        if (bonusesUsed > 0 && !alreadyHandled && phone.isNotEmpty) {
           clientRef = db.collection('clients').doc(phone);
           final cSnap = await tx.get(clientRef);
           final cData = cSnap.data() as Map<String, dynamic>?;
@@ -91,7 +94,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
           'has_debt': false,
         };
 
-        if (clientRef != null && bonusesUsed > 0 && !alreadyRefunded) {
+        if (clientRef != null && bonusesUsed > 0 && !alreadyHandled) {
           cancelUpdates['bonuses_refunded'] = true;
           tx.set(
             clientRef,
@@ -137,10 +140,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     }
     if (!isFromStore && items.isEmpty) return const SizedBox.shrink();
 
-    final String deliveryType = (data['delivery_type'] ?? '').toString().trim();
-    final String deliveryLabel = deliveryType == 'delivery'
-        ? 'Доставка'
-        : (deliveryType == 'pickup' ? 'Самовывоз' : '');
+    final String deliveryLabel = 'Доставка';
     final double totalSum = parseStorePrice(
         data['total_price'] ?? data['subtotal'] ?? data['price']);
     final int bonusesUsed =
@@ -417,10 +417,14 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Устройство:',
+              Text(
+                  data['is_from_store'] == true ? 'Тип заказа:' : 'Устройство:',
                   style: TextStyle(
                       color: isDark ? Colors.grey[400] : Colors.grey)),
-              Text('${data['device_type'] ?? 'Устройство'}',
+              Text(
+                  data['is_from_store'] == true
+                      ? 'Заказ из магазина'
+                      : '${data['device_type'] ?? 'Устройство'}',
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: isDark ? Colors.white : Colors.black87)),
@@ -431,13 +435,18 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Выполненные работы:',
+              Text(
+                  data['is_from_store'] == true
+                      ? 'Статус:'
+                      : 'Выполненные работы:',
                   style: TextStyle(
                       color: isDark ? Colors.grey[400] : Colors.grey)),
               const SizedBox(width: 16),
               Expanded(
                 child: Text(
-                  '${data['job_details'] ?? data['admin_comment'] ?? 'Ремонт'}',
+                  data['is_from_store'] == true
+                      ? 'Заказ доставлен и выдан'
+                      : '${data['job_details'] ?? data['admin_comment'] ?? 'Ремонт'}',
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: isDark ? Colors.white : Colors.black87),
@@ -621,6 +630,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                   : widget.data;
 
           final status = data['status'] ?? 'unknown';
+          final bool isFromStore = data['is_from_store'] == true;
           final bool isJustDelayed = data['is_just_delayed'] == true;
           final double debtAmount = getOrderDebt(data);
           final String address = (data['address'] ?? '').toString().trim();
@@ -662,15 +672,18 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         Row(
                           children: [
                             Icon(
-                                data['is_from_store'] == true
-                                    ? Icons.local_mall
-                                    : Icons.devices,
-                                color: isDark
-                                    ? Colors.grey[400]
-                                    : Colors.blueGrey[400]),
+                                isFromStore ? Icons.local_mall : Icons.devices,
+                                color: isFromStore
+                                    ? Colors.amber[800]
+                                    : (isDark
+                                        ? Colors.grey[400]
+                                        : Colors.blueGrey[400])),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Text('${data['device_type'] ?? 'Устройство'}',
+                              child: Text(
+                                  isFromStore
+                                      ? '🛒 Заказ из магазина'
+                                      : '${data['device_type'] ?? 'Устройство'}',
                                   style: TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.bold,
@@ -681,21 +694,22 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        Text(
-                            data['is_from_store'] == true
-                                ? 'Товары:'
-                                : 'Заявленная проблема:',
-                            style: TextStyle(
-                                fontSize: 12,
-                                color:
-                                    isDark ? Colors.grey[500] : Colors.grey,
-                                fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        Text('${data['problem'] ?? ''}',
-                            style: TextStyle(
-                                fontSize: 16,
-                                color:
-                                    isDark ? Colors.white : Colors.black87)),
+                        if (!isFromStore) ...[
+                          Text('Заявленная проблема:',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark
+                                      ? Colors.grey[500]
+                                      : Colors.grey,
+                                  fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 4),
+                          Text('${data['problem'] ?? ''}',
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  color: isDark
+                                      ? Colors.white
+                                      : Colors.black87)),
+                        ],
                         _buildClientStoreItemsBlock(data, isDark),
                         if (address.isNotEmpty) ...[
                           const SizedBox(height: 12),
@@ -706,7 +720,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  address,
+                                  isFromStore ? 'Доставка: $address' : address,
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: isDark
@@ -792,7 +806,9 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Заявка принята и ожидает обработки мастером.',
+                            isFromStore
+                                ? 'Заказ принят и ожидает подтверждения менеджером.'
+                                : 'Заявка принята и ожидает обработки мастером.',
                             style: TextStyle(
                                 color:
                                     isDark ? Colors.blue[200] : Colors.blue[900],
@@ -811,10 +827,12 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
                     ),
-                    onPressed: _confirmCancelNewOrder,
+                    onPressed: () =>
+                        _confirmCancelNewOrder(isFromStore: isFromStore),
                     icon: const Icon(Icons.cancel_outlined),
-                    label: const Text('ОТМЕНИТЬ ЗАЯВКУ',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: Text(
+                        isFromStore ? 'ОТМЕНИТЬ ЗАКАЗ' : 'ОТМЕНИТЬ ЗАЯВКУ',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                   ),
                   const SizedBox(height: 24),
                 ],
@@ -953,12 +971,17 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           border: Border.all(color: Colors.blue[200]!)),
                       child: Row(
                         children: [
-                          Icon(Icons.handyman,
+                          Icon(
+                              isFromStore
+                                  ? Icons.local_shipping_outlined
+                                  : Icons.handyman,
                               color: isDark ? Colors.blue[300] : Colors.blue),
                           const SizedBox(width: 12),
                           Expanded(
                               child: Text(
-                                  'Мастер уже приступил к ремонту вашего устройства.',
+                                  isFromStore
+                                      ? 'Заказ собирается / передан в доставку.'
+                                      : 'Мастер уже приступил к ремонту вашего устройства.',
                                   style: TextStyle(
                                       color: isDark
                                           ? Colors.blue[300]
@@ -984,7 +1007,9 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'Заказ перенесён — создана новая заявка на дальнейшие работы.',
+                              isFromStore
+                                  ? 'Доставка заказа перенесена — оформлен новый заказ.'
+                                  : 'Заказ перенесён — создана новая заявка на дальнейшие работы.',
                               style: TextStyle(
                                 color: isDark
                                     ? Colors.orange[200]
@@ -1017,7 +1042,9 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                             child: Text(
-                                'Заказ отменен. Вы можете создать новую заявку.',
+                                isFromStore
+                                    ? 'Заказ отменён.'
+                                    : 'Заказ отменен. Вы можете создать новую заявку.',
                                 style: TextStyle(
                                     color:
                                         isDark ? Colors.red[300] : Colors.red,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/debt_helper.dart';
+import '../widgets/drive_media_widgets.dart';
 import 'client_order_details_screen.dart'; 
 
 class MyOrdersScreen extends StatefulWidget {
@@ -46,15 +47,89 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
     }
   }
 
-  Map<String, dynamic> _getStatusStyle(String status, bool isDark) {
-    switch (status) {
-      case 'new': return {'color': isDark ? Colors.blueGrey[300] : Colors.blueGrey, 'icon': Icons.inbox, 'text': 'Ожидает'};
-      case 'awaiting_approval': return {'color': Colors.orange, 'icon': Icons.error_outline, 'text': 'Ждет ответа'};
-      case 'in_progress': return {'color': isDark ? Colors.blue[300] : Colors.blue, 'icon': Icons.build, 'text': 'В работе'};
-      case 'completed': return {'color': isDark ? Colors.green[400] : Colors.green, 'icon': Icons.check_circle, 'text': 'Готово'};
-      case 'canceled': return {'color': isDark ? Colors.red[300] : Colors.red, 'icon': Icons.cancel, 'text': 'Отменен'};
-      default: return {'color': Colors.grey, 'icon': Icons.help, 'text': 'Неизвестно'};
+  Map<String, dynamic> _getStatusStyle(
+    String status,
+    bool isDark, {
+    bool isFromStore = false,
+  }) {
+    if (isFromStore) {
+      switch (status) {
+        case 'new':
+          return {
+            'color': isDark ? Colors.amber[300] : Colors.brown[600],
+            'icon': Icons.hourglass_top_rounded,
+            'text': 'Ждёт подтверждения',
+          };
+        case 'in_progress':
+          return {
+            'color': isDark ? Colors.blue[300] : Colors.blue[700],
+            'icon': Icons.local_shipping_outlined,
+            'text': 'В доставке',
+          };
+        case 'completed':
+          return {
+            'color': isDark ? Colors.green[400] : Colors.green[700],
+            'icon': Icons.check_circle,
+            'text': 'Доставлен',
+          };
+        case 'canceled':
+          return {
+            'color': isDark ? Colors.red[300] : Colors.red,
+            'icon': Icons.cancel,
+            'text': 'Отменён',
+          };
+        default:
+          return {'color': Colors.grey, 'icon': Icons.help, 'text': 'Неизвестно'};
+      }
     }
+
+    switch (status) {
+      case 'new':
+        return {
+          'color': isDark ? Colors.blueGrey[300] : Colors.blueGrey,
+          'icon': Icons.inbox,
+          'text': 'Ожидает',
+        };
+      case 'awaiting_approval':
+        return {
+          'color': Colors.orange,
+          'icon': Icons.error_outline,
+          'text': 'Ждет ответа',
+        };
+      case 'in_progress':
+        return {
+          'color': isDark ? Colors.blue[300] : Colors.blue,
+          'icon': Icons.build,
+          'text': 'В работе',
+        };
+      case 'completed':
+        return {
+          'color': isDark ? Colors.green[400] : Colors.green,
+          'icon': Icons.check_circle,
+          'text': 'Готово',
+        };
+      case 'canceled':
+        return {
+          'color': isDark ? Colors.red[300] : Colors.red,
+          'icon': Icons.cancel,
+          'text': 'Отменен',
+        };
+      default:
+        return {'color': Colors.grey, 'icon': Icons.help, 'text': 'Неизвестно'};
+    }
+  }
+
+  String? _firstStoreItemDriveId(Map<String, dynamic> data) {
+    final items = data['store_items'];
+    if (items is List) {
+      for (final raw in items) {
+        if (raw is Map) {
+          final fid = (raw['drive_file_id'] ?? '').toString().trim();
+          if (fid.isNotEmpty) return fid;
+        }
+      }
+    }
+    return null;
   }
 
   @override
@@ -122,27 +197,51 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                     final order = docs[index];
                     final data = order.data() as Map<String, dynamic>;
                     final status = data['status'] ?? '';
+                    final bool isFromStore = data['is_from_store'] == true;
                     final bool isJustDelayed = data['is_just_delayed'] == true;
                     final double debtAmount = getOrderDebt(data);
+                    final int bonusesUsed =
+                        ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
+                    final double totalPrice = parseOrderAmount(
+                      data['total_price'] ??
+                          data['subtotal'] ??
+                          data['price_num'] ??
+                          data['price'],
+                    );
+                    final String? firstThumbId =
+                        isFromStore ? _firstStoreItemDriveId(data) : null;
                     final style = (status == 'completed' && isJustDelayed)
                         ? {
                             'color': Colors.orange,
                             'icon': Icons.redo_rounded,
                             'text': 'Перенесён'
                           }
-                        : _getStatusStyle(status, isDark);
+                        : _getStatusStyle(
+                            status,
+                            isDark,
+                            isFromStore: isFromStore,
+                          );
 
                     return Card(
-                      elevation: 1,
+                      elevation: isFromStore ? 2 : 1,
                       margin: const EdgeInsets.only(bottom: 12.0),
-                      color: Theme.of(context).cardColor,
+                      color: isFromStore
+                          ? (isDark
+                              ? const Color(0xFF231F1B)
+                              : const Color(0xFFFFFBF4))
+                          : Theme.of(context).cardColor,
+                      clipBehavior: Clip.antiAlias,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                         side: BorderSide(
                           color: debtAmount > 0
-                              ? Colors.red.withOpacity(0.6)
-                              : (isDark ? Colors.grey[800]! : Colors.transparent),
-                          width: debtAmount > 0 ? 1.5 : 1,
+                              ? Colors.red.withOpacity(0.65)
+                              : (isFromStore
+                                  ? Colors.amber[700]!.withOpacity(0.55)
+                                  : (isDark
+                                      ? Colors.grey[800]!
+                                      : Colors.transparent)),
+                          width: (debtAmount > 0 || isFromStore) ? 1.5 : 1,
                         ),
                       ),
                       child: InkWell(
@@ -151,91 +250,285 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => ClientOrderDetailsScreen(order: order, data: data),
+                              builder: (context) => ClientOrderDetailsScreen(
+                                  order: order, data: data),
                             ),
                           );
                         },
-                        child: Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: (style['color'] as Color).withOpacity(0.1),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(style['icon'], color: style['color'], size: 24),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(data['device_type'] ?? 'Устройство', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      data['problem'] ?? '', 
-                                      maxLines: 1, 
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
+                        child: Container(
+                          decoration: isFromStore
+                              ? BoxDecoration(
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: Colors.amber[800]!,
+                                      width: 5,
                                     ),
-                                    if (status == 'completed' && !isJustDelayed) ...[
-                                      if ((data['job_details'] ?? data['admin_comment'] ?? '').toString().trim().isNotEmpty &&
-                                          ((data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ||
-                                              (data['delay_reason'] ?? '').toString().trim().isNotEmpty))
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 3),
-                                          child: Text(
-                                            'Выполнено: ${(data['job_details'] ?? data['admin_comment']).toString().trim()}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: isDark ? Colors.teal[200] : Colors.teal[700],
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                  ),
+                                )
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14.0),
+                            child: Row(
+                              children: [
+                                if (isFromStore)
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Container(
+                                        width: 54,
+                                        height: 54,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF6F7F9),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: Colors.amber[700]!
+                                                .withOpacity(0.4),
                                           ),
                                         ),
-                                      if ((data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ||
-                                          (data['delay_reason'] ?? '').toString().trim().isNotEmpty)
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 2),
-                                          child: Text(
-                                            '+ Перенос: ${(data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ? data['deferred_next_task'].toString().trim() : data['delay_reason'].toString().trim()}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: isDark ? Colors.orange[300] : Colors.orange[800],
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
+                                        clipBehavior: Clip.antiAlias,
+                                        child: firstThumbId != null
+                                            ? Padding(
+                                                padding:
+                                                    const EdgeInsets.all(3),
+                                                child: DriveImageWidget(
+                                                  fileId: firstThumbId,
+                                                  width: 48,
+                                                  height: 48,
+                                                  fit: BoxFit.contain,
+                                                  thumbnail: true,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  enableFullScreenTap: false,
+                                                ),
+                                              )
+                                            : Container(
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    colors: [
+                                                      Colors.amber[700]!,
+                                                      Colors.deepOrange[600]!,
+                                                    ],
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
+                                                  ),
+                                                ),
+                                                child: const Icon(
+                                                  Icons.local_mall_rounded,
+                                                  color: Colors.white,
+                                                  size: 28,
+                                                ),
+                                              ),
+                                      ),
+                                      Positioned(
+                                        right: -4,
+                                        bottom: -4,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber[800],
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Theme.of(context).cardColor,
+                                              width: 1.5,
                                             ),
                                           ),
+                                          child: const Icon(
+                                            Icons.shopping_bag,
+                                            color: Colors.white,
+                                            size: 11,
+                                          ),
                                         ),
+                                      ),
                                     ],
+                                  )
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: (style['color'] as Color)
+                                          .withOpacity(0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(style['icon'],
+                                        color: style['color'], size: 24),
+                                  ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (isFromStore)
+                                        Container(
+                                          margin:
+                                              const EdgeInsets.only(bottom: 4),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber[800]!
+                                                .withOpacity(0.16),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            '🛒 МАГАЗИН',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
+                                              letterSpacing: 0.5,
+                                              color: isDark
+                                                  ? Colors.amber[300]
+                                                  : Colors.brown[800],
+                                            ),
+                                          ),
+                                        ),
+                                      Text(
+                                        isFromStore
+                                            ? (data['problem'] ??
+                                                'Заказ из магазина')
+                                            : (data['device_type'] ??
+                                                'Устройство'),
+                                        maxLines: isFromStore ? 2 : 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: isDark
+                                              ? Colors.white
+                                              : Colors.black87,
+                                        ),
+                                      ),
+                                      if (!isFromStore) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          data['problem'] ?? '',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isDark
+                                                ? Colors.grey[400]
+                                                : Colors.grey[600],
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ] else if (bonusesUsed > 0) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Бонусами: $bonusesUsed',
+                                          style: const TextStyle(
+                                            color: Colors.orange,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                      if (!isFromStore &&
+                                          status == 'completed' &&
+                                          !isJustDelayed) ...[
+                                        if ((data['job_details'] ??
+                                                    data['admin_comment'] ??
+                                                    '')
+                                                .toString()
+                                                .trim()
+                                                .isNotEmpty &&
+                                            ((data['deferred_next_task'] ?? '')
+                                                    .toString()
+                                                    .trim()
+                                                    .isNotEmpty ||
+                                                (data['delay_reason'] ?? '')
+                                                    .toString()
+                                                    .trim()
+                                                    .isNotEmpty))
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 3),
+                                            child: Text(
+                                              'Выполнено: ${(data['job_details'] ?? data['admin_comment']).toString().trim()}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: isDark
+                                                    ? Colors.teal[200]
+                                                    : Colors.teal[700],
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        if ((data['deferred_next_task'] ?? '')
+                                                .toString()
+                                                .trim()
+                                                .isNotEmpty ||
+                                            (data['delay_reason'] ?? '')
+                                                .toString()
+                                                .trim()
+                                                .isNotEmpty)
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 2),
+                                            child: Text(
+                                              '+ Перенос: ${(data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ? data['deferred_next_task'].toString().trim() : data['delay_reason'].toString().trim()}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: isDark
+                                                    ? Colors.orange[300]
+                                                    : Colors.orange[800],
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      style['text'],
+                                      style: TextStyle(
+                                        color: style['color'],
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    if (debtAmount > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.red[700],
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          'Долг: ${formatOrderAmount(debtAmount)} TMT',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      )
+                                    else if (!isJustDelayed && totalPrice > 0)
+                                      Text(
+                                        '${formatOrderAmount(totalPrice)} TMT',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: isDark
+                                              ? Colors.white
+                                              : Colors.black87,
+                                        ),
+                                      ),
                                   ],
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(style['text'], style: TextStyle(color: style['color'], fontWeight: FontWeight.bold, fontSize: 12)),
-                                  const SizedBox(height: 4),
-                                  if (debtAmount > 0)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(color: Colors.red[700], borderRadius: BorderRadius.circular(6)),
-                                      child: Text(
-                                        'Долг: ${formatOrderAmount(debtAmount)} TMT',
-                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
-                                      ),
-                                    )
-                                  else if (!isJustDelayed && data['price'] != null && data['price'].toString().trim().isNotEmpty)
-                                    Text('${data['price']} TMT', style: TextStyle(fontWeight: FontWeight.w900, color: isDark ? Colors.white : Colors.black87)),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

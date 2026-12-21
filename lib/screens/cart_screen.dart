@@ -21,7 +21,6 @@ class _CartScreenState extends State<CartScreen> {
   final TextEditingController _commentCtrl = TextEditingController();
   final TextEditingController _bonusesCtrl = TextEditingController();
 
-  String _deliveryType = 'pickup'; // 'pickup' | 'delivery'
   bool _useBonuses = false;
   int _selectedBonuses = 0;
   String? _bonusClampHint;
@@ -188,10 +187,10 @@ class _CartScreenState extends State<CartScreen> {
     }
 
     final address = _addressCtrl.text.trim();
-    if (_deliveryType == 'delivery' && address.isEmpty) {
+    if (address.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Укажите адрес доставки или выберите «Самовывоз»'),
+          content: Text('Укажите адрес доставки'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -259,7 +258,7 @@ class _CartScreenState extends State<CartScreen> {
         }
 
         // 3. Сохраняем адрес доставки в профиль клиента
-        if (_deliveryType == 'delivery' && address.isNotEmpty) {
+        if (address.isNotEmpty) {
           tx.set(
             clientRef,
             {'address': address},
@@ -296,8 +295,8 @@ class _CartScreenState extends State<CartScreen> {
           'source': 'store',
           'is_from_store': true,
           'is_offline': false,
-          'delivery_type': _deliveryType,
-          'address': _deliveryType == 'delivery' ? address : '',
+          'delivery_type': 'delivery',
+          'address': address,
           if (comment.isNotEmpty) 'client_comment': comment,
           'store_items': cartItems.map((i) => i.toOrderItemMap()).toList(),
           'subtotal': subtotal,
@@ -594,7 +593,7 @@ class _CartScreenState extends State<CartScreen> {
 
                     const SizedBox(height: 10),
 
-                    // СПОСОБ ПОЛУЧЕНИЯ: САМОВЫВОЗ / ДОСТАВКА
+                    // БЛОК ДОСТАВКИ (только доставка + автоподстановка адреса профиля)
                     Card(
                       color: Theme.of(context).cardColor,
                       shape: RoundedRectangleBorder(
@@ -605,84 +604,34 @@ class _CartScreenState extends State<CartScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Способ получения',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                                color: isDark ? Colors.white : Colors.black87,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
                             Row(
                               children: [
-                                Expanded(
-                                  child: ChoiceChip(
-                                    label: const Center(
-                                      child: Text(
-                                        'Самовывоз',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                    selected: _deliveryType == 'pickup',
-                                    selectedColor: Colors.blue[700],
-                                    labelStyle: TextStyle(
-                                      color: _deliveryType == 'pickup'
-                                          ? Colors.white
-                                          : (isDark
-                                              ? Colors.white70
-                                              : Colors.black87),
-                                    ),
-                                    showCheckmark: false,
-                                    onSelected: _isSubmitting
-                                        ? null
-                                        : (_) => setState(
-                                            () => _deliveryType = 'pickup'),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: ChoiceChip(
-                                    label: const Center(
-                                      child: Text(
-                                        'Доставка',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                    selected: _deliveryType == 'delivery',
-                                    selectedColor: Colors.blue[700],
-                                    labelStyle: TextStyle(
-                                      color: _deliveryType == 'delivery'
-                                          ? Colors.white
-                                          : (isDark
-                                              ? Colors.white70
-                                              : Colors.black87),
-                                    ),
-                                    showCheckmark: false,
-                                    onSelected: _isSubmitting
-                                        ? null
-                                        : (_) => setState(
-                                            () => _deliveryType = 'delivery'),
+                                Icon(Icons.local_shipping_outlined,
+                                    color: Colors.blue[700], size: 20),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Доставка',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color:
+                                        isDark ? Colors.white : Colors.black87,
                                   ),
                                 ),
                               ],
                             ),
-                            if (_deliveryType == 'delivery') ...[
-                              const SizedBox(height: 12),
-                              TextField(
-                                controller: _addressCtrl,
-                                style: TextStyle(
-                                    color:
-                                        isDark ? Colors.white : Colors.black87),
-                                decoration: const InputDecoration(
-                                  labelText: 'Адрес доставки *',
-                                  prefixIcon: Icon(Icons.location_on_outlined),
-                                  border: OutlineInputBorder(),
-                                ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _addressCtrl,
+                              style: TextStyle(
+                                  color:
+                                      isDark ? Colors.white : Colors.black87),
+                              decoration: const InputDecoration(
+                                labelText: 'Адрес доставки *',
+                                prefixIcon: Icon(Icons.location_on_outlined),
+                                border: OutlineInputBorder(),
                               ),
-                            ],
+                            ),
                             const SizedBox(height: 12),
                             TextField(
                               controller: _commentCtrl,
