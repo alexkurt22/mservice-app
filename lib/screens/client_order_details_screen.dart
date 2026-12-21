@@ -103,6 +103,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
           );
           final histRef = clientRef.collection('bonus_history').doc();
           tx.set(histRef, {
+            'type': 'refund',
             'amount': bonusesUsed,
             'description': 'Возврат бонусов за отменённый заказ',
             'created_at': FieldValue.serverTimestamp(),
