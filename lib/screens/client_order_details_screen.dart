@@ -245,6 +245,27 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               ),
             ],
           ),
+          if ((data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ||
+              (data['delay_reason'] ?? '').toString().trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.orange.withOpacity(0.5)),
+              ),
+              child: Text(
+                '+ Перенос: ${(data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ? data['deferred_next_task'].toString().trim() : data['delay_reason'].toString().trim()}',
+                style: TextStyle(
+                  color: isDark ? Colors.orange[200] : Colors.orange[900],
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
           Divider(
               height: 24,
               thickness: 1,

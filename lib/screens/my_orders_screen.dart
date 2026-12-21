@@ -180,6 +180,39 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
                                     ),
+                                    if (status == 'completed' && !isJustDelayed) ...[
+                                      if ((data['job_details'] ?? data['admin_comment'] ?? '').toString().trim().isNotEmpty &&
+                                          ((data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ||
+                                              (data['delay_reason'] ?? '').toString().trim().isNotEmpty))
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 3),
+                                          child: Text(
+                                            'Выполнено: ${(data['job_details'] ?? data['admin_comment']).toString().trim()}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: isDark ? Colors.teal[200] : Colors.teal[700],
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      if ((data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ||
+                                          (data['delay_reason'] ?? '').toString().trim().isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 2),
+                                          child: Text(
+                                            '+ Перенос: ${(data['deferred_next_task'] ?? '').toString().trim().isNotEmpty ? data['deferred_next_task'].toString().trim() : data['delay_reason'].toString().trim()}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: isDark ? Colors.orange[300] : Colors.orange[800],
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ],
                                 ),
                               ),
