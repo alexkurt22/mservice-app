@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../utils/store_helper.dart';
+import '../utils/warranty_helper.dart';
 import '../widgets/brand_widgets.dart';
 import '../widgets/drive_media_widgets.dart';
 import 'cart_screen.dart';
@@ -153,6 +154,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     final barcode = (data['barcode'] ?? '').toString().trim();
     final description = (data['description'] ?? '').toString().trim();
     final specs = extractProductSpecs(data);
+    final int warrantyDays = parseWarrantyDays(data['warranty_days']);
+    final String warrantyLabel = formatProductWarrantyLabel(warrantyDays);
 
     final driveIds = extractProductDriveIds(data);
     final int photoCount = driveIds.length;
@@ -445,6 +448,51 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     ),
                   ),
                 ],
+
+                // Компактная строка гарантии
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: warrantyDays > 0
+                        ? c.success.withOpacity(0.08)
+                        : c.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: warrantyDays > 0
+                          ? c.success.withOpacity(0.35)
+                          : c.border,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        warrantyDays > 0
+                            ? Icons.verified_user_rounded
+                            : Icons.verified_user_outlined,
+                        size: 18,
+                        color: warrantyDays > 0 ? c.success : c.textSecondary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          warrantyDays > 0
+                              ? warrantyLabel
+                              : 'Гарантия: $warrantyLabel',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: warrantyDays > 0
+                                ? c.textPrimary
+                                : c.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
 
                 // Таблица характеристик «Параметр — Значение»
                 if (specs.isNotEmpty) ...[

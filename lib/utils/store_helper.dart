@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/drive_media_widgets.dart';
+import 'warranty_helper.dart';
 
 /// Статусы наличия товара в магазине.
 class ProductAvailability {
@@ -113,6 +114,7 @@ class StoreCartItem {
   final String availability;
   final String barcode;
   final String? primaryDriveId;
+  final int warrantyDays;
   final String _crmSupplier;
   final double _crmPurchasePrice;
   int quantity;
@@ -126,6 +128,7 @@ class StoreCartItem {
     required this.availability,
     required this.barcode,
     required this.primaryDriveId,
+    this.warrantyDays = 0,
     required String crmSupplier,
     required double crmPurchasePrice,
     this.quantity = 1,
@@ -148,6 +151,7 @@ class StoreCartItem {
       availability: ProductAvailability.normalize(data),
       barcode: (data['barcode'] ?? '').toString().trim(),
       primaryDriveId: driveIds.isNotEmpty ? driveIds.first : null,
+      warrantyDays: parseWarrantyDays(data['warranty_days']),
       crmSupplier: (data['supplier'] ?? '').toString().trim(),
       crmPurchasePrice: parseStorePrice(data['purchase_price']),
       quantity: 1,
@@ -163,6 +167,7 @@ class StoreCartItem {
       if (oldPrice > price) 'old_price': oldPrice,
       'condition': condition,
       'availability': availability,
+      'warranty_days': warrantyDays,
       if (barcode.isNotEmpty) 'barcode': barcode,
       if (primaryDriveId != null && primaryDriveId!.isNotEmpty)
         'drive_file_id': primaryDriveId,

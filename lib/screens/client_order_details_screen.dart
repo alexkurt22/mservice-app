@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
 import '../utils/store_helper.dart';
+import '../utils/warranty_helper.dart';
 import '../widgets/drive_media_widgets.dart';
 
 class ClientOrderDetailsScreen extends StatefulWidget {
@@ -339,43 +340,185 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     );
   }
 
-  // --- УМНЫЙ ЭЛЕКТРОННЫЙ ЧЕК И ГАРАНТИЯ ---
-  Widget _buildReceiptCard(Map<String, dynamic> data, bool isDark) {
-    Timestamp? completedAtTs = data['completed_at'] as Timestamp?;
+  Widget _buildSingleWarrantyTile(
+    WarrantyInfo info, {
+    String? title,
+    bool compact = false,
+  }) {
+    final c = context.appColors;
+    final Color statusColor = info.isActive
+        ? c.success
+        : (info.isExpired ? c.danger : c.textSecondary);
+    final IconData statusIcon = info.isActive
+        ? Icons.verified_user_rounded
+        : (info.isExpired
+            ? Icons.gpp_bad_outlined
+            : Icons.verified_user_outlined);
 
-    String dateStr = 'Дата не указана';
-    String warrantyText = 'Ожидание выдачи...';
-    Color warrantyColor = Colors.orange;
-    IconData warrantyIcon = Icons.hourglass_bottom;
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(compact ? 10 : 12),
+      decoration: BoxDecoration(
+        color: info.isStarter
+            ? c.surfaceSubtle
+            : statusColor.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: info.isStarter ? c.border : statusColor.withOpacity(0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(statusIcon, color: statusColor, size: compact ? 20 : 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title ??
+                          (info.isStarter
+                              ? 'Электронная гарантия'
+                              : 'Гарантия • ${info.days} дн.'),
+                      style: TextStyle(
+                        fontSize: compact ? 13 : 14,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      info.clientLabel,
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: compact ? 12 : 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (!info.isStarter) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: info.progress,
+                minHeight: 6,
+                backgroundColor: c.border,
+                valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+              ),
+            ),
+            if (info.startDate != null && info.expiryDate != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Выдана: ${formatWarrantyDate(info.startDate!)}',
+                    style: TextStyle(fontSize: 11, color: c.textSecondary),
+                  ),
+                  Text(
+                    'До: ${formatWarrantyDate(info.expiryDate!)}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
 
-    if (completedAtTs != null) {
-      DateTime completedDate = completedAtTs.toDate();
-      dateStr = _formatDate(completedDate);
+  Widget _buildWarrantySection(Map<String, dynamic> data) {
+    final c = context.appColors;
+    final bool isFromStore = data['is_from_store'] == true;
+    final DateTime? startDate = resolveWarrantyStartDate(data);
 
-      DateTime expiryDate = completedDate.add(const Duration(days: 30));
-      DateTime now = DateTime.now();
-
-      if (now.isAfter(expiryDate)) {
-        warrantyText = 'Гарантийный период завершён';
-        warrantyColor = Colors.grey;
-        warrantyIcon = Icons.gpp_bad;
-      } else {
-        int daysLeft = expiryDate.difference(now).inDays;
-        String daysStr =
-            daysLeft > 0 ? 'Осталось дней: $daysLeft' : 'Истекает сегодня!';
-        warrantyText = 'Гарантия активна\n$daysStr';
-        warrantyColor = Colors.green;
-        warrantyIcon = Icons.verified_user;
+    if (isFromStore) {
+      final rawItems = data['store_items'];
+      final List<Map<String, dynamic>> items = [];
+      if (rawItems is List) {
+        for (final raw in rawItems) {
+          if (raw is Map) {
+            items.add(Map<String, dynamic>.from(raw));
+          }
+        }
+      }
+      if (items.isNotEmpty) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.verified_user_outlined,
+                    size: 16, color: c.accentText),
+                const SizedBox(width: 6),
+                Text(
+                  'Электронная гарантия по товарам',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ...items.asMap().entries.map((entry) {
+              final item = entry.value;
+              final name = (item['name'] ?? 'Товар').toString();
+              final qty = ((item['quantity'] ?? 1) as num).toInt();
+              final days = parseWarrantyDays(item['warranty_days']);
+              final info = computeWarrantyInfo(
+                days: days,
+                startDate: startDate,
+              );
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: entry.key < items.length - 1 ? 8 : 0,
+                ),
+                child: _buildSingleWarrantyTile(
+                  info,
+                  title: qty > 1 ? '$name × $qty' : name,
+                  compact: true,
+                ),
+              );
+            }),
+          ],
+        );
       }
     }
+
+    final WarrantyInfo info = computeOrderWarranty(data);
+    return _buildSingleWarrantyTile(info);
+  }
+
+  // --- УМНЫЙ ЭЛЕКТРОННЫЙ ЧЕК И ГАРАНТИЯ ---
+  Widget _buildReceiptCard(Map<String, dynamic> data, bool isDark) {
+    final c = context.appColors;
+    final DateTime? startDate = resolveWarrantyStartDate(data);
+    final String dateStr =
+        startDate != null ? _formatDate(startDate) : 'Дата не указана';
+    final String docNumber = (data['doc_number'] ?? '').toString().trim();
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: c.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-            color: isDark ? Colors.grey[800]! : Colors.grey.shade300),
+        border: Border.all(color: c.border),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withOpacity(0.05),
@@ -388,13 +531,30 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('ЭЛЕКТРОННЫЙ ЧЕК',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white70 : Colors.blueGrey,
-                      letterSpacing: 1.2)),
-              Icon(Icons.receipt_long,
-                  color: isDark ? Colors.grey[600] : Colors.blueGrey[300]),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('ЭЛЕКТРОННЫЙ ЧЕК',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: c.textSecondary,
+                            letterSpacing: 1.2)),
+                    if (docNumber.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '№ $docNumber',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: c.accentText,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(Icons.receipt_long, color: c.textSecondary),
             ],
           ),
           Divider(
@@ -584,26 +744,8 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               ],
             ),
           ],
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-                color: warrantyColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: warrantyColor.withOpacity(0.5))),
-            child: Row(
-              children: [
-                Icon(warrantyIcon, color: warrantyColor, size: 28),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Text(warrantyText,
-                        style: TextStyle(
-                            color: warrantyColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold))),
-              ],
-            ),
-          )
+          const SizedBox(height: 20),
+          _buildWarrantySection(data),
         ],
       ),
     );

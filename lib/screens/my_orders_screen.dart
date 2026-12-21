@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
+import '../utils/warranty_helper.dart';
 import '../widgets/brand_widgets.dart';
 import '../widgets/drive_media_widgets.dart';
 import 'client_order_details_screen.dart';
@@ -232,6 +233,12 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                     );
                     final String? firstThumbId =
                         isFromStore ? _firstStoreItemDriveId(data) : null;
+                    final WarrantyInfo? completedWarranty =
+                        (status == 'completed' && !isJustDelayed)
+                            ? (isFromStore
+                                ? computeStoreOrderSummaryWarranty(data)
+                                : computeOrderWarranty(data))
+                            : null;
                     final style = (status == 'completed' && isJustDelayed)
                         ? {
                             'color': Colors.orange,
@@ -494,6 +501,45 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                               ),
                                             ),
                                           ),
+                                      ],
+                                      if (completedWarranty != null) ...[
+                                        const SizedBox(height: 5),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              completedWarranty.isActive
+                                                  ? Icons.verified_user_rounded
+                                                  : (completedWarranty.isExpired
+                                                      ? Icons.gpp_bad_outlined
+                                                      : Icons
+                                                          .verified_user_outlined),
+                                              size: 13,
+                                              color: completedWarranty.isActive
+                                                  ? c.success
+                                                  : c.textSecondary,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                completedWarranty.isStarter
+                                                    ? 'Гарантия: Стартовая'
+                                                    : completedWarranty
+                                                        .shortLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      completedWarranty.isActive
+                                                          ? c.success
+                                                          : c.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ],
                                     ],
                                   ),
