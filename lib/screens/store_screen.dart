@@ -1,7 +1,16 @@
-import 'dart:convert';
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import '../utils/store_helper.dart';
+import 'cart_screen.dart';
+import 'product_details_screen.dart';
 
+/// Гибридная витрина магазина в `mservice-app`:
+/// - живой поиск (название/артикул) + переключатель Все / Новые / Б/У;
+/// - быстрые чипсы категорий + шторка «☰ Каталог» (категории и 1 уровень подкатегорий);
+/// - условная горизонтальная полка «🔥 Хиты и скидки»;
+/// - единая сетка 2 в ряд с одинаковой высотой мини-карточек (фото 1:1 BoxFit.contain,
+///   «Б/У», макс. 1 стикер, название в 2 строки, цена/старая цена, кнопка + В корзину / - 1 +);
+/// - плавающая нижняя полоса корзины «Корзина (N) • X TMT →».
 class StoreScreen extends StatefulWidget {
   const StoreScreen({super.key});
 
@@ -9,182 +18,1012 @@ class StoreScreen extends StatefulWidget {
   State<StoreScreen> createState() => _StoreScreenState();
 }
 
-class _StoreScreenState extends State<StoreScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
+class _StoreScreenState extends State<StoreScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  String _conditionFilter = 'Все'; // 'Все' | 'Новый' | 'Б/У'
+  String? _selectedCategoryId;
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
-  Widget _buildProductGrid(String condition) {
+  int _compareCats(QueryDocumentSnapshot a, QueryDocumentSnapshot b) {
+    final aMap = a.data() as Map<String, dynamic>;
+    final bMap = b.data() as Map<String, dynamic>;
+    final aSort = ((aMap['sort_order'] ?? 0) as num).toInt();
+    final bSort = ((bMap['sort_order'] ?? 0) as num).toInt();
+    if (aSort != bSort) return aSort.compareTo(bSort);
+    return (aMap['name'] ?? '')
+        .toString()
+        .toLowerCase()
+        .compareTo((bMap['name'] ?? '').toString().toLowerCase());
+  }
+
+  void _openCatalogSheet(
+    List<QueryDocumentSnapshot> allCategories,
+    Map<String, String?> parentById,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final roots =
+        allCategories.where((c) => parentById[c.id] == null).toList();
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('products')
-          .where('is_active', isEqualTo: true)
-          .where('condition', isEqualTo: condition)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.production_quantity_limits, size: 64, color: Colors.grey[400]),
-                const SizedBox(height: 16),
-                Text('Товаров пока нет', style: TextStyle(color: Colors.grey[500], fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => FractionallySizedBox(
+        heightFactor: 0.78,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 44,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[400],
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          );
-        }
-
-        final docs = snapshot.data!.docs;
-
-        return GridView.builder(
-          padding: const EdgeInsets.all(16),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            childAspectRatio: 0.7,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-          ),
-          itemCount: docs.length,
-          itemBuilder: (context, index) {
-            final data = docs[index].data() as Map<String, dynamic>;
-            final name = data['name'] ?? 'Товар';
-            final price = data['price'] ?? 0;
-            final imageBase64 = data['image_base64'];
-            final desc = data['description'] ?? '';
-
-            return Card(
-              elevation: 2,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              clipBehavior: Clip.antiAlias,
-              color: Theme.of(context).cardColor,
-              child: InkWell(
-                onTap: () {
-                  // ПРИ КЛИКЕ ОТКРЫВАЕМ ДЕТАЛИ
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (ctx) => Container(
-                      height: MediaQuery.of(context).size.height * 0.85,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).scaffoldBackgroundColor,
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (imageBase64 != null && imageBase64.toString().isNotEmpty)
-                            ClipRRect(
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                              child: Image.memory(base64Decode(imageBase64), height: 300, fit: BoxFit.cover),
-                            )
-                          else
-                            Container(height: 200, color: Colors.grey[300], child: const Icon(Icons.image, size: 64, color: Colors.grey)),
-                          
-                          Expanded(
-                            child: ListView(
-                              padding: const EdgeInsets.all(24),
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(child: Text(name, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87))),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(color: condition == 'Новый' ? Colors.blue[100] : Colors.orange[100], borderRadius: BorderRadius.circular(8)),
-                                      child: Text(condition, style: TextStyle(color: condition == 'Новый' ? Colors.blue[900] : Colors.orange[900], fontWeight: FontWeight.bold)),
-                                    )
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                Text('$price TMT', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Colors.green)),
-                                const SizedBox(height: 24),
-                                Text('Описание', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white54 : Colors.grey[600])),
-                                const SizedBox(height: 8),
-                                Text(desc, style: TextStyle(fontSize: 15, height: 1.5, color: isDark ? Colors.white : Colors.black87)),
-                              ],
-                            ),
-                          ),
-
-                          SafeArea(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16.0),
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
-                                  backgroundColor: Colors.blue[700],
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(ctx);
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Добавлено в корзину (функционал в разработке)')));
-                                }, 
-                                icon: const Icon(Icons.add_shopping_cart), 
-                                label: const Text('В КОРЗИНУ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))
-                              ),
-                            ),
-                          )
-                        ],
-                      ),
-                    )
-                  );
-                },
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.grey[800] : Colors.grey[200],
-                          image: imageBase64 != null && imageBase64.toString().isNotEmpty
-                              ? DecorationImage(image: MemoryImage(base64Decode(imageBase64)), fit: BoxFit.cover)
-                              : null,
-                        ),
-                        child: imageBase64 == null || imageBase64.toString().isEmpty
-                            ? Icon(Icons.image_not_supported, color: Colors.grey[400])
-                            : null,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.menu_book_outlined, color: Colors.blue),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Каталог категорий',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(12.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? Colors.white : Colors.black87),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    selected: _selectedCategoryId == null,
+                    selectedTileColor: Colors.blue.withOpacity(0.12),
+                    leading: const Icon(Icons.apps_rounded),
+                    title: const Text('Все товары',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    onTap: () {
+                      setState(() => _selectedCategoryId = null);
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  if (roots.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(
+                        child: Text(
+                          'Категории скоро появятся',
+                          style: TextStyle(color: Colors.grey),
+                        ),
+                      ),
+                    )
+                  else
+                    ...roots.map((root) {
+                      final rData = root.data() as Map<String, dynamic>;
+                      final rName = (rData['name'] ?? '').toString();
+                      final subs = allCategories
+                          .where((c) => parentById[c.id] == root.id)
+                          .toList();
+
+                      if (subs.isEmpty) {
+                        return ListTile(
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                          selected: _selectedCategoryId == root.id,
+                          selectedTileColor: Colors.blue.withOpacity(0.12),
+                          leading: const Icon(Icons.folder_outlined,
+                              color: Colors.blueGrey),
+                          title: Text(
+                            rName,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '$price TMT',
-                            style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.green, fontSize: 16),
+                          onTap: () {
+                            setState(() => _selectedCategoryId = root.id);
+                            Navigator.pop(ctx);
+                          },
+                        );
+                      }
+
+                      return Card(
+                        elevation: 0,
+                        color: Theme.of(context).cardColor,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: isDark
+                                ? Colors.grey[800]!
+                                : Colors.grey.shade200,
+                          ),
+                        ),
+                        child: ExpansionTile(
+                          shape: const Border(),
+                          initiallyExpanded: _selectedCategoryId == root.id ||
+                              subs.any((s) => s.id == _selectedCategoryId),
+                          leading: const Icon(Icons.folder_outlined,
+                              color: Colors.blueGrey),
+                          title: Text(
+                            rName,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          children: [
+                            ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.only(left: 44),
+                              selected: _selectedCategoryId == root.id,
+                              title: Text(
+                                'Все в «$rName»',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.blue[700],
+                                ),
+                              ),
+                              onTap: () {
+                                setState(() => _selectedCategoryId = root.id);
+                                Navigator.pop(ctx);
+                              },
+                            ),
+                            ...subs.map((sub) {
+                              final sName = ((sub.data()
+                                          as Map<String, dynamic>)['name'] ??
+                                      '')
+                                  .toString();
+                              return ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.only(left: 44),
+                                selected: _selectedCategoryId == sub.id,
+                                selectedTileColor:
+                                    Colors.blue.withOpacity(0.10),
+                                leading: const Icon(
+                                  Icons.subdirectory_arrow_right,
+                                  size: 16,
+                                  color: Colors.grey,
+                                ),
+                                title: Text(sName),
+                                onTap: () {
+                                  setState(() => _selectedCategoryId = sub.id);
+                                  Navigator.pop(ctx);
+                                },
+                              );
+                            }),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Единый стандарт мини-карточки товара (строго одинаковая высота в сетке 2 в ряд и в полке).
+  Widget _buildProductMiniCard(
+    QueryDocumentSnapshot doc,
+    bool isDark, {
+    double? fixedWidth,
+  }) {
+    final data = doc.data() as Map<String, dynamic>;
+    final name = (data['name'] ?? 'Товар').toString();
+    final price = parseStorePrice(data['price']);
+    final oldPrice = parseStorePrice(data['old_price']);
+    final discount = calcDiscountPercent(price, oldPrice);
+    final isUsed = (data['condition'] ?? 'Новый').toString() == 'Б/У';
+    final isHit = data['is_hit'] == true;
+    final availability = ProductAvailability.normalize(data);
+    final isOutOfStock = availability == ProductAvailability.outOfStock;
+    final isOnOrder = availability == ProductAvailability.onOrder;
+
+    final driveIds = extractProductDriveIds(data);
+    final primaryDriveId = driveIds.isNotEmpty ? driveIds.first : null;
+
+    // Максимум 1 дополнительный стикер в углу фото (приоритет: -X% > Хит > Под заказ)
+    String? stickerText;
+    Color? stickerColor;
+    if (discount > 0) {
+      stickerText = '-$discount%';
+      stickerColor = Colors.red;
+    } else if (isHit) {
+      stickerText = 'Хит';
+      stickerColor = Colors.deepOrange;
+    } else if (isOnOrder) {
+      stickerText = 'Под заказ';
+      stickerColor = Colors.deepPurple;
+    }
+
+    final card = Card(
+      elevation: 1.5,
+      margin: EdgeInsets.zero,
+      color: Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isDark ? Colors.grey[800]! : Colors.grey.shade200,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ProductDetailsScreen(
+                productId: doc.id,
+                data: data,
+              ),
+            ),
+          );
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Квадратное фото 1:1 на светлой подложке (BoxFit.contain)
+            AspectRatio(
+              aspectRatio: 1.0,
+              child: ProductPhotoCardBox(
+                driveFileId: primaryDriveId,
+                isUsed: isUsed,
+                topStickerText: stickerText,
+                topStickerColor: stickerColor,
+                thumbnail: true,
+                enableFullScreenTap: false,
+                borderRadius: BorderRadius.zero,
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Название строго в 2 строки фиксированной высоты
+                    SizedBox(
+                      height: 34,
+                      child: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                          height: 1.3,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    // Цена + мелкая перечёркнутая старая цена
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${formatStorePrice(price)} TMT',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              color: isDark
+                                  ? Colors.green[400]
+                                  : Colors.green[700],
+                            ),
+                          ),
+                        ),
+                        if (oldPrice > price) ...[
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              formatStorePrice(oldPrice),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey,
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
                           ),
                         ],
-                      ),
+                      ],
+                    ),
+                    const Spacer(),
+                    // Кнопка «+ В корзину» -> «- 1 +» (или «Нет в наличии»)
+                    AnimatedBuilder(
+                      animation: storeCart,
+                      builder: (_, __) {
+                        final qty = storeCart.quantityOf(doc.id);
+                        if (isOutOfStock) {
+                          return SizedBox(
+                            width: double.infinity,
+                            height: 32,
+                            child: ElevatedButton(
+                              onPressed: null,
+                              style: ElevatedButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              child: const Text(
+                                'Нет в наличии',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+
+                        if (qty == 0) {
+                          return SizedBox(
+                            width: double.infinity,
+                            height: 32,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.blue[700],
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: EdgeInsets.zero,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              onPressed: () => storeCart.addProduct(doc.id, data),
+                              child: const Text(
+                                '+ В корзину',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+
+                        return Container(
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: Colors.blue[700],
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(9),
+                                onTap: () => storeCart.decrement(doc.id),
+                                child: const SizedBox(
+                                  width: 34,
+                                  height: 32,
+                                  child: Icon(Icons.remove,
+                                      size: 16, color: Colors.white),
+                                ),
+                              ),
+                              Text(
+                                '$qty',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(9),
+                                onTap: () => storeCart.increment(doc.id),
+                                child: const SizedBox(
+                                  width: 34,
+                                  height: 32,
+                                  child: Icon(Icons.add,
+                                      size: 16, color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (fixedWidth != null) {
+      return SizedBox(width: fixedWidth, child: card);
+    }
+    return card;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return StreamBuilder<QuerySnapshot>(
+      stream:
+          FirebaseFirestore.instance.collection('shop_categories').snapshots(),
+      builder: (context, catSnap) {
+        final allCategories = (catSnap.data?.docs.toList() ?? [])
+          ..sort(_compareCats);
+        final Map<String, String> catNameById = {
+          for (final c in allCategories)
+            c.id: ((c.data() as Map<String, dynamic>)['name'] ?? '').toString(),
+        };
+        final Map<String, String?> parentById = {
+          for (final c in allCategories)
+            c.id: ((c.data() as Map<String, dynamic>)['parent_id'] ?? '')
+                    .toString()
+                    .trim()
+                    .isNotEmpty
+                ? ((c.data() as Map<String, dynamic>)['parent_id'])
+                    .toString()
+                    .trim()
+                : null,
+        };
+        final rootCategories =
+            allCategories.where((c) => parentById[c.id] == null).toList();
+
+        return StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance.collection('products').snapshots(),
+          builder: (context, prodSnap) {
+            final allProducts = (prodSnap.data?.docs.toList() ?? [])
+              ..sort((a, b) {
+                final aData = a.data() as Map<String, dynamic>;
+                final bData = b.data() as Map<String, dynamic>;
+                // Товары "Нет в наличии" опускаем в конец списка, но не прячем
+                final aOut = ProductAvailability.normalize(aData) ==
+                    ProductAvailability.outOfStock;
+                final bOut = ProductAvailability.normalize(bData) ==
+                    ProductAvailability.outOfStock;
+                if (aOut != bOut) return aOut ? 1 : -1;
+
+                final aTs = aData['created_at'] as Timestamp?;
+                final bTs = bData['created_at'] as Timestamp?;
+                if (aTs == null && bTs == null) return 0;
+                if (aTs == null) return 1;
+                if (bTs == null) return -1;
+                return bTs.compareTo(aTs);
+              });
+
+            // Фильтрация по состоянию, категории и поиску
+            var filtered = allProducts;
+
+            if (_conditionFilter != 'Все') {
+              filtered = filtered.where((doc) {
+                final cond = ((doc.data() as Map<String, dynamic>)['condition'] ??
+                        'Новый')
+                    .toString();
+                return cond == _conditionFilter;
+              }).toList();
+            }
+
+            if (_selectedCategoryId != null) {
+              filtered = filtered.where((doc) {
+                final cid = ((doc.data()
+                            as Map<String, dynamic>)['category_id'] ??
+                        '')
+                    .toString()
+                    .trim();
+                if (cid == _selectedCategoryId) return true;
+                if (cid.isNotEmpty && parentById[cid] == _selectedCategoryId) {
+                  return true;
+                }
+                return false;
+              }).toList();
+            }
+
+            if (_searchQuery.isNotEmpty) {
+              filtered = filtered.where((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+                final name = (data['name'] ?? '').toString().toLowerCase();
+                final barcode =
+                    (data['barcode'] ?? '').toString().toLowerCase();
+                return name.contains(_searchQuery) ||
+                    barcode.contains(_searchQuery);
+              }).toList();
+            }
+
+            // Полка «🔥 Хиты и скидки» (показывается только если есть хиты или скидки)
+            final hitsAndDiscounts = filtered.where((doc) {
+              final data = doc.data() as Map<String, dynamic>;
+              if (ProductAvailability.normalize(data) ==
+                  ProductAvailability.outOfStock) {
+                return false;
+              }
+              final price = parseStorePrice(data['price']);
+              final oldPrice = parseStorePrice(data['old_price']);
+              return data['is_hit'] == true || oldPrice > price;
+            }).toList();
+
+            final bool showHitsShelf = _searchQuery.isEmpty &&
+                _selectedCategoryId == null &&
+                hitsAndDiscounts.isNotEmpty;
+
+            final selectedCatTitle = _selectedCategoryId != null
+                ? (catNameById[_selectedCategoryId!] ?? '')
+                : '';
+
+            return Scaffold(
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              appBar: AppBar(
+                backgroundColor: Theme.of(context).cardColor,
+                foregroundColor: isDark ? Colors.white : Colors.black87,
+                elevation: 0.5,
+                title: const Text(
+                  'Магазин техники',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                actions: [
+                  AnimatedBuilder(
+                    animation: storeCart,
+                    builder: (_, __) {
+                      final count = storeCart.totalCount;
+                      return IconButton(
+                        tooltip: 'Корзина',
+                        icon: Badge(
+                          isLabelVisible: count > 0,
+                          label: Text('$count'),
+                          child: const Icon(Icons.shopping_cart_outlined),
+                        ),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const CartScreen()),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
+              body: Stack(
+                children: [
+                  Column(
+                    children: [
+                      // Шапка: Поиск + Все / Новые / Б/У + чипсы категорий + ☰ Каталог
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).cardColor,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black
+                                  .withOpacity(isDark ? 0.25 : 0.04),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          children: [
+                            // Живой поиск
+                            TextField(
+                              controller: _searchController,
+                              style: TextStyle(
+                                  color:
+                                      isDark ? Colors.white : Colors.black87),
+                              onChanged: (val) => setState(() =>
+                                  _searchQuery = val.trim().toLowerCase()),
+                              decoration: InputDecoration(
+                                hintText: 'Поиск по названию или артикулу...',
+                                hintStyle: TextStyle(
+                                  fontSize: 13,
+                                  color:
+                                      isDark ? Colors.white54 : Colors.grey,
+                                ),
+                                prefixIcon: Icon(Icons.search,
+                                    size: 20,
+                                    color: isDark
+                                        ? Colors.white54
+                                        : Colors.grey),
+                                suffixIcon: _searchQuery.isNotEmpty
+                                    ? IconButton(
+                                        icon:
+                                            const Icon(Icons.close, size: 18),
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() => _searchQuery = '');
+                                        },
+                                      )
+                                    : null,
+                                filled: true,
+                                fillColor: isDark
+                                    ? Colors.grey[850]
+                                    : Colors.grey[100],
+                                isDense: true,
+                                contentPadding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Компактный переключатель Все / Новые / Б/У
+                            Row(
+                              children: ['Все', 'Новый', 'Б/У'].map((cond) {
+                                final selected = _conditionFilter == cond;
+                                final label =
+                                    cond == 'Новый' ? 'Новые' : cond;
+                                return Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 3),
+                                    child: ChoiceChip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Center(
+                                        child: Text(
+                                          label,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12,
+                                            color: selected
+                                                ? Colors.white
+                                                : (isDark
+                                                    ? Colors.white70
+                                                    : Colors.black87),
+                                          ),
+                                        ),
+                                      ),
+                                      selected: selected,
+                                      selectedColor: cond == 'Б/У'
+                                          ? Colors.orange[800]
+                                          : Colors.blue[700],
+                                      backgroundColor: isDark
+                                          ? Colors.grey[850]
+                                          : Colors.grey[100],
+                                      showCheckmark: false,
+                                      onSelected: (_) => setState(
+                                          () => _conditionFilter = cond),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Кнопка «☰ Каталог» + быстрые чипсы категорий
+                            SizedBox(
+                              height: 36,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ActionChip(
+                                      avatar: const Icon(Icons.menu,
+                                          size: 16, color: Colors.white),
+                                      label: const Text(
+                                        'Каталог',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      backgroundColor: Colors.blueGrey[800],
+                                      side: BorderSide.none,
+                                      onPressed: () => _openCatalogSheet(
+                                        allCategories,
+                                        parentById,
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: FilterChip(
+                                      label: const Text('Все',
+                                          style: TextStyle(fontSize: 12)),
+                                      selected: _selectedCategoryId == null,
+                                      showCheckmark: false,
+                                      onSelected: (_) => setState(
+                                          () => _selectedCategoryId = null),
+                                    ),
+                                  ),
+                                  ...rootCategories.map((c) {
+                                    final cName = catNameById[c.id] ?? '';
+                                    final isSel = _selectedCategoryId == c.id;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: FilterChip(
+                                        label: Text(cName,
+                                            style:
+                                                const TextStyle(fontSize: 12)),
+                                        selected: isSel,
+                                        showCheckmark: false,
+                                        onSelected: (_) => setState(() =>
+                                            _selectedCategoryId =
+                                                isSel ? null : c.id),
+                                      ),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Основной контент: полка «🔥 Хиты и скидки» + сетка 2 в ряд
+                      Expanded(
+                        child: prodSnap.connectionState ==
+                                ConnectionState.waiting
+                            ? const Center(child: CircularProgressIndicator())
+                            : filtered.isEmpty
+                                ? Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(24),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.storefront_outlined,
+                                            size: 64,
+                                            color: Colors.grey[400],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            allProducts.isEmpty
+                                                ? 'Товаров пока нет'
+                                                : 'Ничего не найдено',
+                                            style: TextStyle(
+                                              color: Colors.grey[500],
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          if (_selectedCategoryId != null ||
+                                              _searchQuery.isNotEmpty ||
+                                              _conditionFilter != 'Все') ...[
+                                            const SizedBox(height: 10),
+                                            TextButton(
+                                              onPressed: () {
+                                                _searchController.clear();
+                                                setState(() {
+                                                  _searchQuery = '';
+                                                  _conditionFilter = 'Все';
+                                                  _selectedCategoryId = null;
+                                                });
+                                              },
+                                              child: const Text(
+                                                  'Сбросить фильтры'),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : AnimatedBuilder(
+                                    animation: storeCart,
+                                    builder: (_, __) {
+                                      final double bottomSpace =
+                                          storeCart.isEmpty ? 20 : 88;
+                                      return CustomScrollView(
+                                        slivers: [
+                                          if (selectedCatTitle.isNotEmpty)
+                                            SliverToBoxAdapter(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        14, 12, 14, 4),
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        'Категория: $selectedCatTitle',
+                                                        style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          fontSize: 14,
+                                                          color: isDark
+                                                              ? Colors.white70
+                                                              : Colors
+                                                                  .blueGrey[800],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    TextButton(
+                                                      onPressed: () => setState(
+                                                          () =>
+                                                              _selectedCategoryId =
+                                                                  null),
+                                                      child: const Text(
+                                                          'Показать все',
+                                                          style: TextStyle(
+                                                              fontSize: 12)),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+
+                                          // ПОЛКА «🔥 Хиты и скидки» (только если есть такие товары)
+                                          if (showHitsShelf) ...[
+                                            SliverToBoxAdapter(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        14, 14, 14, 8),
+                                                child: Text(
+                                                  '🔥 Хиты и скидки',
+                                                  style: TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: isDark
+                                                        ? Colors.white
+                                                        : Colors.black87,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            SliverToBoxAdapter(
+                                              child: SizedBox(
+                                                height: 274,
+                                                child: ListView.separated(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 12),
+                                                  scrollDirection:
+                                                      Axis.horizontal,
+                                                  itemCount:
+                                                      hitsAndDiscounts.length,
+                                                  separatorBuilder: (_, __) =>
+                                                      const SizedBox(width: 10),
+                                                  itemBuilder: (_, idx) =>
+                                                      _buildProductMiniCard(
+                                                    hitsAndDiscounts[idx],
+                                                    isDark,
+                                                    fixedWidth: 162,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            SliverToBoxAdapter(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        14, 16, 14, 8),
+                                                child: Text(
+                                                  'Все товары',
+                                                  style: TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: isDark
+                                                        ? Colors.white
+                                                        : Colors.black87,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+
+                                          // СЕТКА 2 В РЯД СО СТРОГО ОДИНАКОВОЙ ВЫСОТОЙ КАРТОЧЕК
+                                          SliverPadding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              12,
+                                              showHitsShelf ? 0 : 12,
+                                              12,
+                                              bottomSpace,
+                                            ),
+                                            sliver: SliverGrid(
+                                              gridDelegate:
+                                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: 2,
+                                                crossAxisSpacing: 10,
+                                                mainAxisSpacing: 10,
+                                                mainAxisExtent: 294,
+                                              ),
+                                              delegate:
+                                                  SliverChildBuilderDelegate(
+                                                (context, index) =>
+                                                    _buildProductMiniCard(
+                                                  filtered[index],
+                                                  isDark,
+                                                ),
+                                                childCount: filtered.length,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                      ),
+                    ],
+                  ),
+
+                  // ПЛАВАЮЩАЯ ПОЛОСА КОРЗИНЫ СНИЗУ («Корзина (N) • X TMT →»)
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 14,
+                    child: SafeArea(
+                      top: false,
+                      child: AnimatedBuilder(
+                        animation: storeCart,
+                        builder: (_, __) {
+                          if (storeCart.isEmpty) return const SizedBox.shrink();
+                          return Material(
+                            elevation: 6,
+                            borderRadius: BorderRadius.circular(14),
+                            color: Colors.green[700],
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => const CartScreen()),
+                                );
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 18, vertical: 14),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.shopping_bag_outlined,
+                                        color: Colors.white, size: 22),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        'Корзина (${storeCart.totalCount}) • ${formatStorePrice(storeCart.subtotal)} TMT',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ),
+                                    const Icon(Icons.arrow_forward,
+                                        color: Colors.white, size: 20),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
               ),
             );
           },
@@ -192,46 +1031,4 @@ class _StoreScreenState extends State<StoreScreen> with SingleTickerProviderStat
       },
     );
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 0,
-        title: const Text('Магазин техники', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            icon: const Badge(child: Icon(Icons.shopping_cart)),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Корзина пока пуста')));
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: Colors.blue[700],
-          unselectedLabelColor: Colors.grey,
-          indicatorColor: Colors.blue[700],
-          tabs: const [
-            Tab(text: 'НОВЫЕ'),
-            Tab(text: 'Б/У ТЕХНИКА'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildProductGrid('Новый'),
-          _buildProductGrid('Б/У'),
-        ],
-      ),
-    );
-  }
 }
-

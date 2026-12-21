@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils/debt_helper.dart';
+import '../utils/store_helper.dart';
 import '../widgets/drive_media_widgets.dart';
 
 class ClientOrderDetailsScreen extends StatefulWidget {
@@ -84,6 +85,148 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  Widget _buildClientStoreItemsBlock(Map<String, dynamic> data, bool isDark) {
+    final bool isFromStore = data['is_from_store'] == true;
+    final rawItems = data['store_items'];
+    final List<Map<String, dynamic>> items = [];
+    if (rawItems is List) {
+      for (final item in rawItems) {
+        if (item is Map) {
+          items.add(Map<String, dynamic>.from(item));
+        }
+      }
+    }
+    if (!isFromStore && items.isEmpty) return const SizedBox.shrink();
+
+    final String deliveryType = (data['delivery_type'] ?? '').toString().trim();
+    final String deliveryLabel = deliveryType == 'delivery'
+        ? 'Доставка'
+        : (deliveryType == 'pickup' ? 'Самовывоз' : '');
+    final double subtotal = parseStorePrice(data['subtotal']);
+    final int bonusesUsed =
+        ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
+    final double totalPrice = parseStorePrice(data['price']);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.grey[850] : Colors.grey[50],
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDark ? Colors.grey[700]! : Colors.grey.shade300,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.shopping_bag_outlined,
+                    size: 18, color: Colors.blue),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Состав заказа (${items.length})',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ),
+                if (deliveryLabel.isNotEmpty)
+                  Text(
+                    deliveryLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.blue,
+                    ),
+                  ),
+              ],
+            ),
+            if (items.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ...items.map((item) {
+                final name = (item['name'] ?? 'Товар').toString();
+                final qty = ((item['quantity'] ?? 1) as num).toInt();
+                final unitPrice = parseStorePrice(item['price']);
+                final lineSum = unitPrice * qty;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '$name × $qty',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${formatStorePrice(lineSum)} TMT',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+            if (subtotal > 0 || bonusesUsed > 0 || totalPrice > 0) ...[
+              const Divider(height: 16),
+              if (bonusesUsed > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Списано бонусов:',
+                          style: TextStyle(fontSize: 12, color: Colors.orange)),
+                      Text(
+                        '-$bonusesUsed TMT',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.orange,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (totalPrice > 0)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Итого:',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.bold)),
+                    Text(
+                      '${formatStorePrice(totalPrice)} TMT',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: isDark ? Colors.green[400] : Colors.green[700],
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildHistoryBlock(Map<String, dynamic> data, bool isDark) {
@@ -402,7 +545,10 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.devices,
+                            Icon(
+                                data['is_from_store'] == true
+                                    ? Icons.local_mall
+                                    : Icons.devices,
                                 color: isDark
                                     ? Colors.grey[400]
                                     : Colors.blueGrey[400]),
@@ -419,7 +565,10 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        Text('Заявленная проблема:',
+                        Text(
+                            data['is_from_store'] == true
+                                ? 'Товары:'
+                                : 'Заявленная проблема:',
                             style: TextStyle(
                                 fontSize: 12,
                                 color:
@@ -431,6 +580,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                                 fontSize: 16,
                                 color:
                                     isDark ? Colors.white : Colors.black87)),
+                        _buildClientStoreItemsBlock(data, isDark),
                         if (address.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Row(
