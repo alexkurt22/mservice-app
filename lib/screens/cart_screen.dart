@@ -41,16 +41,31 @@ class _CartScreenState extends State<CartScreen> {
     super.dispose();
   }
 
+  Future<String> _resolvePhoneFromPrefs(SharedPreferences prefs) async {
+    final raw = (prefs.getString('phone') ??
+            prefs.getString('user_phone') ??
+            '')
+        .trim();
+    if (raw.isEmpty) return '';
+    return normalizeTmPhone(raw) ?? raw;
+  }
+
+  String _resolveNameFromPrefs(SharedPreferences prefs) {
+    final raw = (prefs.getString('client_name') ??
+            prefs.getString('user_name') ??
+            '')
+        .trim();
+    return raw.isNotEmpty ? raw : 'Клиент';
+  }
+
   Future<void> _loadClientAndLoyalty() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final rawPhone = prefs.getString('user_phone') ?? '';
-      final phone = normalizeTmPhone(rawPhone) ?? rawPhone.trim();
-      final savedName = (prefs.getString('user_name') ?? '').trim();
+      final phone = await _resolvePhoneFromPrefs(prefs);
+      String name = _resolveNameFromPrefs(prefs);
 
       final cfg = await loadLoyaltySettings();
       int bonuses = 0;
-      String name = savedName.isNotEmpty ? savedName : 'Клиент';
       String address = '';
 
       if (phone.isNotEmpty) {
@@ -96,13 +111,34 @@ class _CartScreenState extends State<CartScreen> {
   Future<void> _submitOrder() async {
     if (storeCart.isEmpty || _isSubmitting) return;
 
-    if (_clientPhone.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Не удалось определить ваш аккаунт. Перезайдите в приложение.'),
-          backgroundColor: Colors.red,
-        ),
-      );
+    String activePhone = _clientPhone;
+    String activeName = _clientName;
+
+    // Повторное чтение из SharedPreferences, если состояние ещё не успело подгрузиться
+    if (activePhone.isEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      activePhone = await _resolvePhoneFromPrefs(prefs);
+      if (activeName.isEmpty || activeName == 'Клиент') {
+        activeName = _resolveNameFromPrefs(prefs);
+      }
+      if (mounted && activePhone.isNotEmpty) {
+        setState(() {
+          _clientPhone = activePhone;
+          _clientName = activeName;
+        });
+      }
+    }
+
+    if (activePhone.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Не удалось определить ваш аккаунт. Перезайдите в приложение.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
       return;
     }
 
@@ -131,7 +167,7 @@ class _CartScreenState extends State<CartScreen> {
           .join(', ');
       final String comment = _commentCtrl.text.trim();
 
-      final clientRef = db.collection('clients').doc(_clientPhone);
+      final clientRef = db.collection('clients').doc(activePhone);
       final orderRef = db.collection('orders').doc();
 
       await db.runTransaction((tx) async {
@@ -139,6 +175,9 @@ class _CartScreenState extends State<CartScreen> {
         final clientSnap = await tx.get(clientRef);
         final clientData = clientSnap.data();
         final int freshBonuses = getClientBonuses(clientData);
+        final String dbClientName = (clientData?['name'] ?? '').toString().trim();
+        final String orderClientName =
+            dbClientName.isNotEmpty ? dbClientName : activeName;
 
         final int maxByPercent = _maxDiscountPercent > 0
             ? ((subtotal * _maxDiscountPercent) / 100.0).floor()
@@ -201,8 +240,8 @@ class _CartScreenState extends State<CartScreen> {
 
         // 5. Создаём заказ в orders с is_from_store: true
         tx.set(orderRef, {
-          'phone': _clientPhone,
-          'client_name': _clientName,
+          'phone': activePhone,
+          'client_name': orderClientName,
           'device_type': 'Заказ из магазина',
           'problem': summaryProblem,
           'status': 'new',
