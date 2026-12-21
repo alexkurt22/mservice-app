@@ -229,14 +229,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
 
         if (isPending) {
-          final smsUrl = Uri(
-            scheme: 'sms',
-            path: recipientPhone,
-            queryParameters: <String, String>{
-              'body':
-                  'Я отправил тебе $amount бонусов на ремонт техники! Скачай приложение M-Service и зарегистрируйся, чтобы забрать их.',
-            },
+          final cfg = await loadLoyaltySettings();
+          final smsBody = formatInviteSmsText(
+            cfg['invite_sms_template'] as String?,
+            amount,
           );
+          final smsUrl = buildSmsUri(recipientPhone, smsBody);
           if (await canLaunchUrl(smsUrl)) {
             await launchUrl(smsUrl);
           }
@@ -691,101 +689,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 16),
 
-              // БАННЕР НЕЗАКРЫТОГО ДОЛГА (если есть заказы с долгом > 0)
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('orders')
-                    .where('phone', isEqualTo: widget.phone)
-                    .snapshots(),
-                builder: (context, debtSnap) {
-                  if (!debtSnap.hasData) return const SizedBox.shrink();
-                  double totalDebt = 0;
-                  int debtCount = 0;
-                  for (final d in debtSnap.data!.docs) {
-                    final dMap = d.data() as Map<String, dynamic>;
-                    if (dMap['status'] != 'completed') continue;
-                    final val = getOrderDebt(dMap);
-                    if (val > 0) {
-                      totalDebt += val;
-                      debtCount++;
-                    }
-                  }
-                  if (totalDebt <= 0) return const SizedBox.shrink();
-
-                  return GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const MyOrdersScreen()),
-                    ),
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.red[900]?.withOpacity(0.4)
-                            : Colors.red[50],
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.red, width: 1.5),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.money_off_csred,
-                              color: Colors.red, size: 28),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Незакрытый долг: ${formatOrderAmount(totalDebt)} TMT',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 15,
-                                    color: isDark
-                                        ? Colors.red[200]
-                                        : Colors.red[800],
-                                  ),
-                                ),
-                                Text(
-                                  'Заказов с долгом: $debtCount • Нажмите для деталей',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark
-                                        ? Colors.white70
-                                        : Colors.red[700],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, color: Colors.red),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-
-              // PUNCH-КАРТА (ГЕЙМИФИКАЦИЯ, цикл из settings/loyalty)
-              StreamBuilder<DocumentSnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('settings')
-                    .doc('loyalty')
-                    .snapshots(),
-                builder: (context, loyaltySnap) {
-                  int punchCycle = 5;
-                  if (loyaltySnap.hasData && loyaltySnap.data!.exists) {
-                    final lData =
-                        loyaltySnap.data!.data() as Map<String, dynamic>?;
-                    final raw = ((lData?['punch_cycle'] ?? 5) as num).toInt();
-                    if (raw >= 2) punchCycle = raw;
-                  }
-                  return _buildPunchCard(cartridgeRefills, punchCycle, isDark);
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // БЛОК ОЖИДАЮЩИХ ПЕРЕВОДОВ (без составного индекса: 1 where + фильтр в памяти)
+              // БЛОК ОЖИДАЮЩИХ ПЕРЕВОДОВ (сразу под карточкой M-SERVICE BONUS; 1 where + фильтр в памяти)
               StreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
                     .collection('bonus_transactions')
@@ -909,6 +813,100 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   );
                 },
               ),
+
+              // БАННЕР НЕЗАКРЫТОГО ДОЛГА (если есть заказы с долгом > 0)
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('orders')
+                    .where('phone', isEqualTo: widget.phone)
+                    .snapshots(),
+                builder: (context, debtSnap) {
+                  if (!debtSnap.hasData) return const SizedBox.shrink();
+                  double totalDebt = 0;
+                  int debtCount = 0;
+                  for (final d in debtSnap.data!.docs) {
+                    final dMap = d.data() as Map<String, dynamic>;
+                    if (dMap['status'] != 'completed') continue;
+                    final val = getOrderDebt(dMap);
+                    if (val > 0) {
+                      totalDebt += val;
+                      debtCount++;
+                    }
+                  }
+                  if (totalDebt <= 0) return const SizedBox.shrink();
+
+                  return GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const MyOrdersScreen()),
+                    ),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.red[900]?.withOpacity(0.4)
+                            : Colors.red[50],
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.red, width: 1.5),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.money_off_csred,
+                              color: Colors.red, size: 28),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Незакрытый долг: ${formatOrderAmount(totalDebt)} TMT',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    color: isDark
+                                        ? Colors.red[200]
+                                        : Colors.red[800],
+                                  ),
+                                ),
+                                Text(
+                                  'Заказов с долгом: $debtCount • Нажмите для деталей',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.red[700],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right, color: Colors.red),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+              // КАРТА ЗАПРАВОК (динамический цикл из settings/loyalty)
+              StreamBuilder<DocumentSnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('settings')
+                    .doc('loyalty')
+                    .snapshots(),
+                builder: (context, loyaltySnap) {
+                  int punchCycle = 5;
+                  if (loyaltySnap.hasData && loyaltySnap.data!.exists) {
+                    final lData =
+                        loyaltySnap.data!.data() as Map<String, dynamic>?;
+                    final raw = ((lData?['punch_cycle'] ?? 5) as num).toInt();
+                    if (raw >= 2) punchCycle = raw;
+                  }
+                  return _buildPunchCard(cartridgeRefills, punchCycle, isDark);
+                },
+              ),
+              const SizedBox(height: 16),
 
               Text('ЛИЧНЫЕ ДАННЫЕ', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.blueGrey, letterSpacing: 1.2)),
               const SizedBox(height: 12),

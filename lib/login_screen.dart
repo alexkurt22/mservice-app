@@ -195,20 +195,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _sendSms(String code) async {
-    final Uri smsUri = Uri(
-      scheme: 'sms',
-      path: '+99363644925',
-      queryParameters: <String, String>{
-        'body': code,
-      },
-    );
+    final Uri smsUri = buildSmsUri('+99363644925', code);
     if (await canLaunchUrl(smsUri)) {
       await launchUrl(smsUri);
-    } else {
-      final Uri smsUriFallback = Uri.parse('sms:+99363644925?body=$code');
-      if (await canLaunchUrl(smsUriFallback)) {
-        await launchUrl(smsUriFallback);
-      }
     }
   }
 
@@ -241,7 +230,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 title: Text('Написать SMS', style: TextStyle(color: isDark ? Colors.white : Colors.black87)),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final url = Uri.parse('sms:+99363644925?body=Здравствуйте, я забыл пароль от аккаунта M-Service. Помогите восстановить.');
+                  final url = buildSmsUri(
+                    '+99363644925',
+                    'Здравствуйте, я забыл пароль от аккаунта M-Service. Помогите восстановить.',
+                  );
                   if (await canLaunchUrl(url)) await launchUrl(url);
                 },
               ),

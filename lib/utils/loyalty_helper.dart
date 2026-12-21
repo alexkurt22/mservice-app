@@ -43,12 +43,33 @@ int getClientBonuses(Map<String, dynamic>? data) {
   return int.tryParse(raw.toString()) ?? 0;
 }
 
+/// Шаблон СМС-приглашения по умолчанию, если в `settings/loyalty` он ещё не задан.
+const String defaultInviteSmsTemplate =
+    'Я отправил тебе {amount} бонусов в M-Service! Скачай приложение и забери их.';
+
+/// Подставляет сумму бонусов в шаблон СМС-приглашения.
+String formatInviteSmsText(String? template, int amount) {
+  final raw = (template ?? '').trim();
+  final tpl = raw.isNotEmpty ? raw : defaultInviteSmsTemplate;
+  return tpl.replaceAll('{amount}', amount.toString());
+}
+
+/// Безопасно собирает `sms:` URI с `%20` вместо `+` (Samsung Messages показывает `+` буквально).
+Uri buildSmsUri(String phone, String body) {
+  return Uri(
+    scheme: 'sms',
+    path: phone,
+    query: 'body=${Uri.encodeComponent(body)}',
+  );
+}
+
 /// Читает настройки лояльности из Firestore (`settings/loyalty`) без зашитых значений.
 Future<Map<String, dynamic>> loadLoyaltySettings() async {
   bool isWelcomeEnabled = false;
   int welcomePoints = 0;
   int maxDiscountPercent = 30;
   int punchCycle = 5;
+  String inviteSmsTemplate = defaultInviteSmsTemplate;
 
   try {
     final doc = await FirebaseFirestore.instance
@@ -63,6 +84,10 @@ Future<Map<String, dynamic>> loadLoyaltySettings() async {
           ((data['max_discount_percent'] ?? 30) as num).toInt().clamp(0, 100);
       final rawCycle = ((data['punch_cycle'] ?? 5) as num).toInt();
       punchCycle = rawCycle >= 2 ? rawCycle : 5;
+      final rawTpl = (data['invite_sms_template'] ?? '').toString().trim();
+      if (rawTpl.isNotEmpty) {
+        inviteSmsTemplate = rawTpl;
+      }
     }
   } catch (e) {
     debugPrint('Ошибка чтения settings/loyalty: $e');
@@ -73,6 +98,7 @@ Future<Map<String, dynamic>> loadLoyaltySettings() async {
     'welcome_points': isWelcomeEnabled ? welcomePoints : 0,
     'max_discount_percent': maxDiscountPercent,
     'punch_cycle': punchCycle,
+    'invite_sms_template': inviteSmsTemplate,
   };
 }
 
