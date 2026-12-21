@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'home_screen.dart';
 import 'main.dart'; // Подключаем для доступа к глобальному themeNotifier
+import 'utils/loyalty_helper.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -24,55 +25,18 @@ class _LoginScreenState extends State<LoginScreen> {
   final _confirmPasswordController = TextEditingController();
 
   String? _currentCheckingPhone;
+  bool _isFinishingVerification = false;
 
-  Future<void> _capturePendingBonuses(String phone) async {
-    try {
-      final db = FirebaseFirestore.instance;
-      final pendingSnapshot = await db
-          .collection('bonus_transactions')
-          .where('recipient_phone', isEqualTo: phone)
-          .where('status', isEqualTo: 'pending')
-          .get();
-
-      if (pendingSnapshot.docs.isEmpty) return;
-
-      int totalBonus = 0;
-      final batch = db.batch();
-      final clientRef = db.collection('clients').doc(phone);
-
-      for (var doc in pendingSnapshot.docs) {
-        final data = doc.data();
-        final amount = data['amount'] as int? ?? 0;
-        final senderPhone = data['sender_phone'] ?? 'Друг';
-
-        totalBonus += amount;
-
-        batch.update(doc.reference, {'status': 'completed'});
-
-        final historyRef = clientRef.collection('bonus_history').doc();
-        batch.set(historyRef, {
-          'amount': amount,
-          'description': 'Подарок от $senderPhone',
-          'created_at': FieldValue.serverTimestamp(),
-        });
-      }
-
-      batch.set(clientRef, {
-        'bonus_points': FieldValue.increment(totalBonus)
-      }, SetOptions(merge: true));
-
-      await batch.commit();
-
-      if (mounted && totalBonus > 0) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Вам зачислено $totalBonus подарочных бонусов от друзей! 🎉'),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 5),
-        ));
-      }
-    } catch (e) {
-      debugPrint('Ошибка при начислении ожидающих бонусов: $e');
+  Future<int> _capturePendingBonuses(String phone) async {
+    final claimed = await claimPendingBonusesForPhone(phone);
+    if (mounted && claimed > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Вам зачислено $claimed подарочных бонусов от друзей! 🎉'),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 5),
+      ));
     }
+    return claimed;
   }
 
   Future<void> _submit() async {
@@ -89,24 +53,25 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      final validPrefixes = ['60', '61', '62', '63', '64', '65', '70', '71', '72'];
-      if (rawPhone.length != 8 || !validPrefixes.any((p) => rawPhone.startsWith(p))) {
+      final fullPhone = normalizeTmPhone(rawPhone);
+      if (fullPhone == null) {
         _showError('Введите 8 цифр корректного номера (коды: 60–65, 70–72)');
         setState(() => _isLoading = false);
         return;
       }
 
-      final fullPhone = '+993$rawPhone';
-
       if (_isLogin) {
         final doc = await FirebaseFirestore.instance.collection('clients').doc(fullPhone).get();
-        if (doc.exists) {
-          final data = doc.data() as Map<String, dynamic>;
-          if (data['password'].toString() == password) {
+        if (doc.exists && doc.data() != null) {
+          final data = doc.data()!;
+          final savedPass = (data['password'] ?? '').toString().trim();
+          if (savedPass.isEmpty || data['is_offline'] == true) {
+            _showError('Этот номер ещё не зарегистрирован в приложении. Нажмите «Создать аккаунт».');
+          } else if (savedPass == password) {
             if (data['is_approved'] == true) {
               final prefs = await SharedPreferences.getInstance();
               await prefs.setString('phone', fullPhone);
-              await prefs.setString('client_name', data['name'] ?? 'Клиент');
+              await prefs.setString('client_name', (data['name'] ?? 'Клиент').toString());
 
               await _capturePendingBonuses(fullPhone);
 
@@ -145,35 +110,28 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         final doc = await FirebaseFirestore.instance.collection('clients').doc(fullPhone).get();
+        Map<String, dynamic>? existingData;
 
-        if (doc.exists) {
-          final data = doc.data() as Map<String, dynamic>;
-          if (data['is_approved'] == true || data['rejection_reason'] == null) {
-             _showError('Пользователь уже зарегистрирован или ожидает подтверждения');
-             setState(() => _isLoading = false);
-             return;
+        if (doc.exists && doc.data() != null) {
+          existingData = doc.data()!;
+          final hasAppPassword = (existingData['password'] ?? '').toString().trim().isNotEmpty;
+          final isOfflineProfile = existingData['is_offline'] == true || !hasAppPassword;
+
+          // Оффлайн-клиентов и отклонённых пользователей пропускаем к регистрации без потери их данных!
+          if (!isOfflineProfile &&
+              (existingData['is_approved'] == true || existingData['rejection_reason'] == null)) {
+            _showError('Пользователь уже зарегистрирован или ожидает подтверждения');
+            setState(() => _isLoading = false);
+            return;
           }
         }
 
-        // --- УМНЫЙ (КОНТРОЛИРУЕМЫЙ ИЗ АДМИНКИ) БОНУС ЗА РЕГИСТРАЦИЮ ---
-        int welcomeBonus = 0; // По умолчанию отключен (0)
-        try {
-          final loyaltyDoc = await FirebaseFirestore.instance
-              .collection('settings')
-              .doc('loyalty')
-              .get();
-
-          if (loyaltyDoc.exists && loyaltyDoc.data() != null) {
-            final data = loyaltyDoc.data()!;
-            final isEnabled = data['is_welcome_bonus_enabled'] ?? false; // Проверяем тумблер
-            
-            if (isEnabled && data.containsKey('welcome_points')) {
-              welcomeBonus = (data['welcome_points'] as num).toInt();
-            }
-          }
-        } catch (e) {
-          debugPrint('Ошибка при получении бонуса за регистрацию: $e');
-        }
+        // --- ПРИВЕТСТВЕННЫЙ БОНУС ИЗ settings/loyalty ---
+        final loyaltyCfg = await loadLoyaltySettings();
+        final bool alreadyGotWelcome = existingData?['welcome_bonus_granted'] == true;
+        final int welcomeBonus = alreadyGotWelcome
+            ? 0
+            : (loyaltyCfg['welcome_points'] as int? ?? 0);
 
         final String generatedCode = (Random().nextInt(9000) + 1000).toString();
 
@@ -181,18 +139,33 @@ class _LoginScreenState extends State<LoginScreen> {
         final batch = db.batch();
         final newClientRef = db.collection('clients').doc(fullPhone);
 
-        batch.set(newClientRef, {
+        // КРИТИЧНО: SetOptions(merge: true) сохраняет накопленные refills_count,
+        // cartridge_refills, address и существующие bonus_points оффлайн-клиента!
+        final Map<String, dynamic> profilePayload = {
           'name': name,
           'phone': fullPhone,
           'password': password,
-          'created_at': FieldValue.serverTimestamp(),
+          'is_offline': false,
           'is_approved': false,
           'sms_code': generatedCode,
           'rejection_reason': null,
-          'bonus_points': welcomeBonus,
-        });
+          'registered_at': FieldValue.serverTimestamp(),
+        };
 
-        // Записываем историю бонусов ТОЛЬКО если бонус > 0
+        if (existingData == null || existingData['created_at'] == null) {
+          profilePayload['created_at'] = FieldValue.serverTimestamp();
+        }
+        if (welcomeBonus > 0) {
+          profilePayload['bonus_points'] = FieldValue.increment(welcomeBonus);
+          profilePayload['welcome_bonus_granted'] = true;
+          profilePayload['welcome_bonus_amount'] = welcomeBonus;
+        } else if (existingData == null || existingData['bonus_points'] == null) {
+          profilePayload['bonus_points'] = 0;
+        }
+
+        batch.set(newClientRef, profilePayload, SetOptions(merge: true));
+
+        // Записываем историю бонусов при начислении приветственного бонуса
         if (welcomeBonus > 0) {
           final historyRef = newClientRef.collection('bonus_history').doc();
           batch.set(historyRef, {
@@ -296,7 +269,8 @@ class _LoginScreenState extends State<LoginScreen> {
         final bool isApproved = data['is_approved'] ?? false;
         final String? rejectionReason = data['rejection_reason'];
         final String smsCode = data['sms_code'] ?? '';
-        final int userPoints = data['bonus_points'] ?? 0;
+        final int welcomeGrantedAmount =
+            ((data['welcome_bonus_amount'] ?? 0) as num).toInt();
 
         return Center(
           child: SingleChildScrollView(
@@ -314,26 +288,35 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 32),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: Colors.green[700], padding: const EdgeInsets.symmetric(vertical: 16)),
-                    onPressed: () async {
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.setString('phone', _currentCheckingPhone!);
-                      await prefs.setString('client_name', data['name'] ?? 'Клиент');
+                    onPressed: _isFinishingVerification
+                        ? null
+                        : () async {
+                            setState(() => _isFinishingVerification = true);
+                            try {
+                              final prefs = await SharedPreferences.getInstance();
+                              await prefs.setString('phone', _currentCheckingPhone!);
+                              await prefs.setString('client_name', (data['name'] ?? 'Клиент').toString());
 
-                      await _capturePendingBonuses(_currentCheckingPhone!);
+                              final claimed = await _capturePendingBonuses(_currentCheckingPhone!);
 
-                      if (mounted) {
-                        if (userPoints > 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text('Вам начислено $userPoints приветственных бонусов 🎁'),
-                            backgroundColor: Colors.green[700],
-                            behavior: SnackBarBehavior.floating,
-                            duration: const Duration(seconds: 4),
-                          ));
-                        }
-                        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
-                      }
-                    },
-                    child: const Text('ДАЛЕЕ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                              if (mounted) {
+                                if (welcomeGrantedAmount > 0 && claimed == 0) {
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                    content: Text('Вам начислено $welcomeGrantedAmount приветственных бонусов 🎁'),
+                                    backgroundColor: Colors.green[700],
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 4),
+                                  ));
+                                }
+                                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
+                              }
+                            } finally {
+                              if (mounted) setState(() => _isFinishingVerification = false);
+                            }
+                          },
+                    child: _isFinishingVerification
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Text('ДАЛЕЕ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
                   ),
                 ]
                 else if (rejectionReason != null && rejectionReason.isNotEmpty) ...[

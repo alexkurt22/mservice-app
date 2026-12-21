@@ -8,6 +8,7 @@ import 'bonus_history_screen.dart';
 import '../login_screen.dart'; 
 import '../main.dart'; // Подключаем main.dart для доступа к themeNotifier
 import '../utils/debt_helper.dart';
+import '../utils/loyalty_helper.dart';
 
 class ProfileScreen extends StatefulWidget {
   final String phone;
@@ -130,18 +131,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[600]),
                       onPressed: () async {
-                        final rawPhone = phoneController.text.trim().replaceAll(RegExp(r'\s+'), '');
-                        String digits = rawPhone.replaceAll(RegExp(r'\D'), '');
-                        if (digits.length == 11 && digits.startsWith('993')) {
-                          digits = digits.substring(3);
-                        } else if (digits.length == 9 && digits.startsWith('8')) {
-                          digits = digits.substring(1);
-                        }
-                        final isValidPhone = RegExp(r'^(6[0-5]|7[0-2])\d{6}$').hasMatch(digits);
-                        final recipientPhone = '+993$digits';
+                        final recipientPhone = normalizeTmPhone(phoneController.text.trim());
                         final amount = int.tryParse(amountController.text.trim()) ?? 0;
 
-                        if (!isValidPhone || amount <= 0) {
+                        if (recipientPhone == null || amount <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Проверьте номер (+993 + 60–65, 70–72) и сумму'), backgroundColor: Colors.red));
                           return;
                         }
@@ -149,7 +142,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Недостаточно бонусов'), backgroundColor: Colors.red));
                           return;
                         }
-                        if (recipientPhone == widget.phone) {
+                        final myNormalized = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
+                        if (recipientPhone == myNormalized) {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нельзя отправить бонусы самому себе'), backgroundColor: Colors.red));
                           return;
                         }
@@ -168,7 +162,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _processTransaction(String recipientPhone, int amount, BuildContext dialogContext) async {
     final db = FirebaseFirestore.instance;
-    final senderRef = db.collection('clients').doc(widget.phone);
+    final senderPhone = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
+    final senderRef = db.collection('clients').doc(senderPhone);
     final recipientRef = db.collection('clients').doc(recipientPhone);
     final transactionRef = db.collection('bonus_transactions').doc();
     final senderHistoryRef = senderRef.collection('bonus_history').doc();
@@ -180,8 +175,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await db.runTransaction((transaction) async {
         final senderDoc = await transaction.get(senderRef);
         final recipientDoc = await transaction.get(recipientRef);
-        
-        int currentBalance = senderDoc.data()?['bonus_points'] ?? 0;
+
+        final int currentBalance = getClientBonuses(senderDoc.data());
         if (currentBalance < amount) throw Exception('Недостаточно бонусов');
 
         transaction.update(senderRef, {'bonus_points': currentBalance - amount});
@@ -191,19 +186,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           'created_at': FieldValue.serverTimestamp(),
         });
 
-        if (recipientDoc.exists) {
-          int recipientBalance = recipientDoc.data()?['bonus_points'] ?? 0;
+        // Важно: проверяем не просто recipientDoc.exists, а что получатель РЕАЛЬНО
+        // зарегистрирован и одобрен в приложении (не оффлайн-заглушка из CRM!)
+        if (recipientDoc.exists && isRegisteredAppClient(recipientDoc.data())) {
+          final int recipientBalance = getClientBonuses(recipientDoc.data());
           transaction.update(recipientRef, {'bonus_points': recipientBalance + amount});
-          
+
           final recipientHistoryRef = recipientRef.collection('bonus_history').doc();
           transaction.set(recipientHistoryRef, {
             'amount': amount,
-            'description': 'Подарок от ${widget.phone}',
+            'description': 'Подарок от $senderPhone',
             'created_at': FieldValue.serverTimestamp(),
           });
 
           transaction.set(transactionRef, {
-            'sender_phone': widget.phone,
+            'sender_phone': senderPhone,
             'recipient_phone': recipientPhone,
             'amount': amount,
             'status': 'completed',
@@ -214,32 +211,96 @@ class _ProfileScreenState extends State<ProfileScreen> {
         } else {
           isPending = true;
           transaction.set(transactionRef, {
-            'sender_phone': widget.phone,
+            'sender_phone': senderPhone,
             'recipient_phone': recipientPhone,
             'amount': amount,
             'status': 'pending',
             'type': 'referral',
             'created_at': FieldValue.serverTimestamp(),
           });
-          statusText = 'Бонусы заморожены. Друг получит их после скачивания!';
+          statusText = 'Бонусы заморожены. Друг получит их после регистрации в приложении!';
         }
       });
 
       if (mounted) {
-        Navigator.pop(dialogContext); 
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(statusText), backgroundColor: Colors.green));
-        
+        Navigator.pop(dialogContext);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(statusText), backgroundColor: Colors.green),
+        );
+
         if (isPending) {
-           final smsUrl = Uri.parse('sms:$recipientPhone?body=Я отправил тебе $amount бонусов на ремонт техники! Скачай приложение M-Service, чтобы забрать их.');
-           if (await canLaunchUrl(smsUrl)) {
-             await launchUrl(smsUrl);
-           }
+          final smsUrl = Uri(
+            scheme: 'sms',
+            path: recipientPhone,
+            queryParameters: <String, String>{
+              'body':
+                  'Я отправил тебе $amount бонусов на ремонт техники! Скачай приложение M-Service и зарегистрируйся, чтобы забрать их.',
+            },
+          );
+          if (await canLaunchUrl(smsUrl)) {
+            await launchUrl(smsUrl);
+          }
         }
       }
     } catch (e) {
       if (mounted) {
         Navigator.pop(dialogContext);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка перевода: $e'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmCancelPendingTransfer(
+      String txId, String recipientPhone, int amount) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Отменить перевод?', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: Text(
+          'Вернуть $amount бонусов, отправленных на номер $recipientPhone, обратно на ваш баланс?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Нет', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[700]),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Отменить и вернуть', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    try {
+      final senderPhone = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
+      final returned = await cancelPendingBonusTransfer(
+        transactionId: txId,
+        senderPhone: senderPhone,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Перевод отменён! Возвращено $returned бонусов.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
@@ -348,7 +409,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         content: SingleChildScrollView(
           child: Text(
             '1. Бонусная система\n'
-            '1 бонус = 1 манат. Бонусами можно оплатить до 30% от стоимости услуг. Бонусы нельзя обменять на наличные.\n\n'
+            '1 бонус = 1 TMT. Бонусами можно оплатить до ${widget.maxDiscountPercent}% от стоимости услуг. Бонусы нельзя обменять на наличные.\n\n'
             '2. Сроки и диагностика\n'
             'Диагностика проводится бесплатно при согласии на ремонт. Сроки ремонта зависят от сложности и наличия деталей.\n\n'
             '3. Гарантия\n'
@@ -366,12 +427,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // --- ВИДЖЕТ PUNCH-КАРТЫ ---
-  Widget _buildPunchCard(int refills, bool isDark) {
-    int progress = refills % 5;
+  // --- ВИДЖЕТ PUNCH-КАРТЫ (динамический цикл из settings/loyalty) ---
+  Widget _buildPunchCard(int refills, int cycle, bool isDark) {
+    final int safeCycle = cycle >= 2 ? cycle : 5;
+    final int progress = refills % safeCycle;
+    final int completedCards = refills ~/ safeCycle;
+    final bool isNextFree = progress == safeCycle - 1;
+
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      elevation: isNextFree ? 3 : 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: isNextFree
+            ? const BorderSide(color: Colors.green, width: 2)
+            : BorderSide.none,
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -379,37 +449,130 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.print, color: isDark ? Colors.white70 : Colors.blueGrey),
+                Icon(Icons.print, color: isNextFree ? Colors.green : (isDark ? Colors.white70 : Colors.blueGrey)),
                 const SizedBox(width: 8),
-                Text('Заправка картриджей', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
+                Expanded(
+                  child: Text(
+                    'Заправка картриджей',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (isNextFree ? Colors.green : Colors.orange).withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$progress / $safeCycle',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                      color: isNextFree ? Colors.green[700] : Colors.orange[800],
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text('Каждая 5-я заправка — БЕСПЛАТНО!', style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey)),
+            const SizedBox(height: 6),
+            Text(
+              'Каждая $safeCycle-я заправка — БЕСПЛАТНО!',
+              style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey),
+            ),
+            if (isNextFree) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Colors.green[700]!, Colors.green[500]!],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.card_giftcard, color: Colors.white, size: 22),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Следующая заправка — БЕСПЛАТНО! 🎉',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(5, (index) {
-                bool isFilled = index < progress;
-                bool isLast = index == 4;
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.spaceBetween,
+              children: List.generate(safeCycle, (index) {
+                final bool isFilled = index < progress;
+                final bool isLast = index == safeCycle - 1;
+                final bool highlightGift = isLast && isNextFree;
+
                 return Container(
-                  width: 40,
-                  height: 40,
+                  width: 42,
+                  height: 42,
                   decoration: BoxDecoration(
-                    color: isFilled ? Colors.orange : (isDark ? Colors.grey[800] : Colors.grey[100]),
+                    color: highlightGift
+                        ? Colors.green
+                        : (isFilled
+                            ? Colors.orange
+                            : (isDark ? Colors.grey[800] : Colors.grey[100])),
                     shape: BoxShape.circle,
-                    border: isLast ? Border.all(color: Colors.orange, width: 2) : null,
+                    border: isLast
+                        ? Border.all(
+                            color: highlightGift ? Colors.greenAccent : Colors.orange,
+                            width: highlightGift ? 3 : 2,
+                          )
+                        : null,
+                    boxShadow: highlightGift
+                        ? [
+                            BoxShadow(
+                              color: Colors.green.withOpacity(0.45),
+                              blurRadius: 8,
+                              spreadRadius: 1,
+                            )
+                          ]
+                        : null,
                   ),
                   child: Center(
-                    child: isLast 
-                        ? Icon(Icons.card_giftcard, color: isFilled ? Colors.white : Colors.orange, size: 20)
-                        : Icon(Icons.check, color: isFilled ? Colors.white : Colors.transparent, size: 20),
+                    child: isLast
+                        ? Icon(
+                            Icons.card_giftcard,
+                            color: highlightGift ? Colors.white : Colors.orange,
+                            size: 20,
+                          )
+                        : Icon(
+                            Icons.check,
+                            color: isFilled ? Colors.white : Colors.transparent,
+                            size: 20,
+                          ),
                   ),
                 );
               }),
             ),
-            const SizedBox(height: 12),
-            Text('Заправлено: $refills шт.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.blueGrey)),
+            const SizedBox(height: 14),
+            Text(
+              'Всего заправок: $refills шт. • Закрыто карт: $completedCards',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white70 : Colors.blueGrey,
+              ),
+            ),
           ],
         ),
       ),
@@ -451,8 +614,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         if (snapshot.hasData && snapshot.data!.exists) {
           final data = snapshot.data!.data() as Map<String, dynamic>;
-          points = data['bonus_points'] as int? ?? 0;
-          cartridgeRefills = data['cartridge_refills'] as int? ?? 0;
+          points = getClientBonuses(data);
+          cartridgeRefills = getClientRefills(data);
           gender = data['gender'] as String?;
           birthDate = data['birth_date'] as String?;
         }
@@ -603,41 +766,140 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 },
               ),
 
-              // PUNCH-КАРТА (ГЕЙМИФИКАЦИЯ)
-              _buildPunchCard(cartridgeRefills, isDark),
+              // PUNCH-КАРТА (ГЕЙМИФИКАЦИЯ, цикл из settings/loyalty)
+              StreamBuilder<DocumentSnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('settings')
+                    .doc('loyalty')
+                    .snapshots(),
+                builder: (context, loyaltySnap) {
+                  int punchCycle = 5;
+                  if (loyaltySnap.hasData && loyaltySnap.data!.exists) {
+                    final lData =
+                        loyaltySnap.data!.data() as Map<String, dynamic>?;
+                    final raw = ((lData?['punch_cycle'] ?? 5) as num).toInt();
+                    if (raw >= 2) punchCycle = raw;
+                  }
+                  return _buildPunchCard(cartridgeRefills, punchCycle, isDark);
+                },
+              ),
               const SizedBox(height: 16),
 
-              // БЛОК ОЖИДАЮЩИХ ПЕРЕВОДОВ (Замороженные бонусы)
+              // БЛОК ОЖИДАЮЩИХ ПЕРЕВОДОВ (без составного индекса: 1 where + фильтр в памяти)
               StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance.collection('bonus_transactions')
-                    .where('sender_phone', isEqualTo: widget.phone)
-                    .where('status', isEqualTo: 'pending')
+                stream: FirebaseFirestore.instance
+                    .collection('bonus_transactions')
+                    .where('sender_phone',
+                        isEqualTo:
+                            normalizeTmPhone(widget.phone) ?? widget.phone)
                     .snapshots(),
                 builder: (context, pendingSnapshot) {
-                  if (!pendingSnapshot.hasData || pendingSnapshot.data!.docs.isEmpty) return const SizedBox.shrink();
-                  
+                  if (!pendingSnapshot.hasData) return const SizedBox.shrink();
+                  final pendingDocs = pendingSnapshot.data!.docs
+                      .where((doc) =>
+                          ((doc.data() as Map<String, dynamic>)['status'] ?? '')
+                              .toString() ==
+                          'pending')
+                      .toList();
+                  if (pendingDocs.isEmpty) return const SizedBox.shrink();
+
+                  pendingDocs.sort((a, b) {
+                    final aTs = (a.data() as Map<String, dynamic>)['created_at']
+                        as Timestamp?;
+                    final bTs = (b.data() as Map<String, dynamic>)['created_at']
+                        as Timestamp?;
+                    if (aTs == null && bTs == null) return 0;
+                    if (aTs == null) return 1;
+                    if (bTs == null) return -1;
+                    return bTs.compareTo(aTs);
+                  });
+
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Бонусы в пути (Ждут регистрации друга):', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 12)),
+                      const Text(
+                        'Бонусы в пути (ждут регистрации друга):',
+                        style: TextStyle(
+                          color: Colors.orange,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
                       const SizedBox(height: 8),
-                      ...pendingSnapshot.data!.docs.map((doc) {
+                      ...pendingDocs.map((doc) {
                         final data = doc.data() as Map<String, dynamic>;
+                        final recPhone = (data['recipient_phone'] ?? '').toString();
+                        final amount = ((data['amount'] ?? 0) as num).toInt();
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(color: isDark ? Colors.orange[900]?.withOpacity(0.2) : Colors.orange[50], borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange[200]!)),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.orange[900]?.withOpacity(0.2)
+                                : Colors.orange[50],
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.orange[200]!),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Icon(Icons.access_time_filled, color: Colors.orange, size: 18),
-                                  const SizedBox(width: 8),
-                                  Text('Для ${data['recipient_phone']}', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? Colors.white : Colors.black87)),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.access_time_filled,
+                                            color: Colors.orange, size: 18),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Для $recPhone',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                              color: isDark
+                                                  ? Colors.white
+                                                  : Colors.black87,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    '$amount бонусов',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.orange,
+                                      fontSize: 14,
+                                    ),
+                                  ),
                                 ],
                               ),
-                              Text('${data['amount']} бонусов', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orange, fontSize: 14)),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.red[700],
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () => _confirmCancelPendingTransfer(
+                                      doc.id, recPhone, amount),
+                                  icon: const Icon(Icons.undo, size: 16),
+                                  label: const Text(
+                                    'Отменить и вернуть',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold, fontSize: 12),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         );

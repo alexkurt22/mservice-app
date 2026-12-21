@@ -21,6 +21,7 @@ import 'screens/about_screen.dart';
 import 'screens/contacts_screen.dart'; 
 import 'screens/faq_screen.dart'; 
 import 'utils/debt_helper.dart';
+import 'utils/loyalty_helper.dart';
 
 const String CURRENT_APP_VERSION = "1.0.0";
 
@@ -54,12 +55,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchLoyaltyConfig() async {
-    try {
-      final doc = await FirebaseFirestore.instance.collection('settings').doc('loyalty').get();
-      if (doc.exists && doc.data()!.containsKey('max_discount_percent')) {
-        setState(() => _maxDiscountPercentUI = doc.data()!['max_discount_percent']);
-      }
-    } catch (e) {}
+    final cfg = await loadLoyaltySettings();
+    if (mounted) {
+      setState(() {
+        _maxDiscountPercentUI = cfg['max_discount_percent'] as int? ?? 30;
+      });
+    }
   }
 
   Future<void> _addBonusHistory(String phone, int amount, String description) async {
@@ -128,6 +129,21 @@ class _HomeScreenState extends State<HomeScreen> {
       _listenToBanHammer();
       _checkAndInitClientDoc();
       _updateLastSeen();
+      _claimPendingBonusesOnStart();
+    }
+  }
+
+  Future<void> _claimPendingBonusesOnStart() async {
+    if (_phone == null) return;
+    final claimed = await claimPendingBonusesForPhone(_phone!);
+    if (mounted && claimed > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Вам зачислено $claimed подарочных бонусов от друзей! 🎉'),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 5),
+        ),
+      );
     }
   }
 
@@ -146,18 +162,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final doc = await docRef.get();
 
     if (!doc.exists) {
-      int welcomePoints = 0; 
-      try {
-        final settings = await FirebaseFirestore.instance.collection('settings').doc('loyalty').get();
-        if (settings.exists && settings.data()!.containsKey('welcome_points') && settings.data()!['is_welcome_bonus_enabled'] == true) {
-          welcomePoints = settings.data()!['welcome_points'];
-        }
-      } catch (e) {}
+      final cfg = await loadLoyaltySettings();
+      final int welcomePoints = cfg['welcome_points'] as int? ?? 0;
 
       await docRef.set({
         'phone': _phone,
         'name': _clientName ?? 'Клиент',
         'bonus_points': welcomePoints,
+        if (welcomePoints > 0) 'welcome_bonus_granted': true,
         'created_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
