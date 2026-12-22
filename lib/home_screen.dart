@@ -8,22 +8,18 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 
-import 'main.dart';
 import 'login_screen.dart';
 import 'screens/my_orders_screen.dart';
 import 'screens/create_order_screen.dart';
-import 'screens/support_chat_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/store_screen.dart';
-import 'screens/cart_screen.dart';
 import 'screens/services_catalog_screen.dart';
 import 'screens/reviews_screen.dart';
 import 'screens/about_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/faq_screen.dart';
 import 'theme/app_theme.dart';
-import 'theme/brand_config.dart';
 import 'utils/debt_helper.dart';
 import 'utils/loyalty_helper.dart';
 import 'utils/store_helper.dart';
@@ -44,6 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _clientName;
   bool _isLoading = true;
   StreamSubscription<DocumentSnapshot>? _userSubscription;
+  Stream<QuerySnapshot>? _unreadOrdersStream;
   int _maxDiscountPercentUI = 100;
   int _punchCycle = 5;
 
@@ -151,9 +148,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
+    final loadedPhone = prefs.getString('phone');
     setState(() {
-      _phone = prefs.getString('phone');
+      _phone = loadedPhone;
       _clientName = prefs.getString('client_name');
+      _unreadOrdersStream = loadedPhone != null
+          ? FirebaseFirestore.instance
+              .collection('orders')
+              .where('phone', isEqualTo: loadedPhone)
+              .where('has_unread_update', isEqualTo: true)
+              .snapshots()
+          : null;
       _isLoading = false;
     });
 
@@ -271,70 +276,74 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _toggleTheme() async {
-    final isDark = context.isDarkMode;
-    themeNotifier.value = isDark ? ThemeMode.light : ThemeMode.dark;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_dark_theme', !isDark);
-  }
-
   void _showCreateActionSheet() {
     final c = context.appColors;
     showModalBottomSheet(
       context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) {
         return SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 18),
-                  decoration: BoxDecoration(
-                    color: c.border,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                Text(
-                  'Что вы хотите сделать?',
-                  style: AppTheme.displayStyle(
-                    fontSize: 18,
-                    color: c.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                _buildActionSheetTile(
-                  icon: Icons.build_circle_outlined,
-                  iconColor: c.accent,
-                  title: 'Вызвать мастера / Ремонт',
-                  subtitle: 'Сломался компьютер или принтер? Оставьте заявку',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      buildAppPageRoute(const CreateOrderScreen()),
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                _buildActionSheetTile(
-                  icon: Icons.shopping_bag_outlined,
-                  iconColor: c.warning,
-                  title: 'Магазин техники',
-                  subtitle: 'Новые и Б/У устройства, комплектующие, расходники',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      buildAppPageRoute(const StoreScreen()),
-                    );
-                  },
-                ),
-              ],
+            child: AnimatedBuilder(
+              animation: storeCart,
+              builder: (_, __) {
+                final int cartCount = storeCart.totalCount;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: c.border,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    Text(
+                      'Создать или выбрать',
+                      style: AppTheme.displayStyle(
+                        fontSize: 17,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildActionSheetTile(
+                      icon: Icons.build_outlined,
+                      iconColor: c.accentText,
+                      title: 'Вызов мастера',
+                      subtitle: 'Оформить заявку на ремонт или обслуживание',
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          buildAppPageRoute(const CreateOrderScreen()),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    _buildActionSheetTile(
+                      icon: Icons.storefront_outlined,
+                      iconColor: c.accentText,
+                      title: 'Магазин',
+                      subtitle: 'Новые и Б/У устройства, комплектующие',
+                      badgeCount: cartCount,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          buildAppPageRoute(const StoreScreen()),
+                        );
+                      },
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         );
@@ -348,6 +357,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    int badgeCount = 0,
   }) {
     final c = context.appColors;
     return Material(
@@ -368,7 +378,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.14),
+                  color: iconColor.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(icon, color: iconColor, size: 22),
@@ -394,6 +404,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+              if (badgeCount > 0) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  margin: const EdgeInsets.only(right: 6),
+                  decoration: BoxDecoration(
+                    color: c.accent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '$badgeCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
               Icon(Icons.chevron_right_rounded, color: c.textSecondary),
             ],
           ),
@@ -979,7 +1008,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           Row(
                             children: [
                               Icon(Icons.stars_rounded,
-                                  size: 16, color: c.warning),
+                                  size: 16, color: c.accentText),
                               const SizedBox(width: 5),
                               Text(
                                 'Бонусы',
@@ -1111,253 +1140,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
-    );
-  }
-
-  /// Заметная карточка «Магазин» с живым бейджем корзины (короткий scale-отклик).
-  Widget _buildStoreBannerCard() {
-    final c = context.appColors;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: AnimatedBuilder(
-        animation: storeCart,
-        builder: (_, __) {
-          final int count = storeCart.totalCount;
-          final double subtotal = storeCart.subtotal;
-
-          return Material(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-            child: InkWell(
-              onTap: () => Navigator.push(
-                context,
-                buildAppPageRoute(const StoreScreen()),
-              ),
-              borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  border: Border.all(
-                    color: c.accent.withOpacity(0.45),
-                    width: 1.2,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: c.accent.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.storefront_outlined,
-                        color: c.accentText,
-                        size: 26,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Магазин техники',
-                            style: AppTheme.displayStyle(
-                              fontSize: 16,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            count > 0
-                                ? 'В корзине: $count шт. • ${formatStorePrice(subtotal)} TMT'
-                                : 'Новые и Б/У ПК, принтеры и картриджи',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: count > 0 ? c.accentText : c.textSecondary,
-                              fontWeight: count > 0
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (count > 0)
-                      GestureDetector(
-                        onTap: () => Navigator.push(
-                          context,
-                          buildAppPageRoute(const CartScreen()),
-                        ),
-                        child: TweenAnimationBuilder<double>(
-                          key: ValueKey('cart_badge_$count'),
-                          tween: Tween(begin: 0.78, end: 1.0),
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutBack,
-                          builder: (_, scale, child) =>
-                              Transform.scale(scale: scale, child: child),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: c.accent,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.shopping_cart_outlined,
-                                    color: Colors.white, size: 15),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '$count',
-                                  style: AppTheme.displayStyle(
-                                    fontSize: 13,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  /// Аккуратная сетка блока «Услуги» (2x2).
-  Widget _buildServicesGrid() {
-    final c = context.appColors;
-
-    final items = [
-      (
-        icon: Icons.build_outlined,
-        color: c.accent,
-        title: 'Вызвать мастера',
-        subtitle: 'Ремонт и выезд',
-        onTap: () => Navigator.push(
-            context, buildAppPageRoute(const CreateOrderScreen())),
-      ),
-      (
-        icon: Icons.receipt_long_outlined,
-        color: c.success,
-        title: 'Мои заказы',
-        subtitle: 'Статусы и история',
-        onTap: () =>
-            Navigator.push(context, buildAppPageRoute(const MyOrdersScreen())),
-      ),
-      (
-        icon: Icons.miscellaneous_services_outlined,
-        color: c.warning,
-        title: 'Прайс и услуги',
-        subtitle: 'Каталог работ',
-        onTap: () => Navigator.push(
-            context, buildAppPageRoute(const ServicesCatalogScreen())),
-      ),
-      (
-        icon: Icons.support_agent_rounded,
-        color: c.accentText,
-        title: 'Поддержка',
-        subtitle: 'Чат с сервисом',
-        onTap: () => Navigator.push(
-            context, buildAppPageRoute(const SupportChatScreen())),
-      ),
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Услуги',
-            style: AppTheme.displayStyle(fontSize: 17, color: c.textPrimary),
-          ),
-          const SizedBox(height: 10),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: items.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.95,
-            ),
-            itemBuilder: (_, idx) {
-              final it = items[idx];
-              return Material(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                child: InkWell(
-                  onTap: it.onTap,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                      border: Border.all(color: c.border, width: 1),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: it.color.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(it.icon, color: it.color, size: 20),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                it.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                it.subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
     );
   }
 
@@ -1667,6 +1449,36 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildDrawerTile({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    final c = context.appColors;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: c.accent.withOpacity(0.10),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Icon(icon, color: c.accentText, size: 20),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 14.5,
+          color: c.textPrimary,
+        ),
+      ),
+      trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.textSecondary),
+      onTap: onTap,
+    );
+  }
+
   Widget _buildDrawer() {
     final c = context.appColors;
     return Drawer(
@@ -1684,7 +1496,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const BrandMonogram(height: 26, showWordmark: true),
+                  const BrandMonogram(height: 24, showWordmark: true),
                   const SizedBox(height: 14),
                   Text(
                     _clientName ?? 'Клиент',
@@ -1701,55 +1513,61 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-            ListTile(
-              leading: Icon(Icons.star_outline_rounded, color: c.warning),
-              title: Text('Отзывы клиентов',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600, color: c.textPrimary)),
+            const SizedBox(height: 8),
+            _buildDrawerTile(
+              icon: Icons.list_alt_rounded,
+              title: 'Прайс-лист услуг',
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
-                    context, buildAppPageRoute(const ReviewsScreen()));
+                  context,
+                  buildAppPageRoute(const ServicesCatalogScreen()),
+                );
               },
             ),
-            ListTile(
-              leading: Icon(Icons.info_outline_rounded, color: c.accentText),
-              title: Text('О нас',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600, color: c.textPrimary)),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, buildAppPageRoute(const AboutScreen()));
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.location_on_outlined, color: c.success),
-              title: Text('Контакты и Карта',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600, color: c.textPrimary)),
+            _buildDrawerTile(
+              icon: Icons.star_outline_rounded,
+              title: 'Отзывы',
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
-                    context, buildAppPageRoute(const ContactsScreen()));
+                  context,
+                  buildAppPageRoute(const ReviewsScreen()),
+                );
               },
             ),
-            ListTile(
-              leading: Icon(Icons.help_outline_rounded, color: c.textSecondary),
-              title: Text('Частые вопросы (FAQ)',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600, color: c.textPrimary)),
+            _buildDrawerTile(
+              icon: Icons.location_on_outlined,
+              title: 'Контакты и адрес',
               onTap: () {
                 Navigator.pop(context);
-                Navigator.push(context, buildAppPageRoute(const FaqScreen()));
+                Navigator.push(
+                  context,
+                  buildAppPageRoute(const ContactsScreen()),
+                );
               },
             ),
-            const Divider(),
-            ListTile(
-              leading: Icon(Icons.logout_rounded, color: c.danger),
-              title: Text('Выйти',
-                  style:
-                      TextStyle(color: c.danger, fontWeight: FontWeight.w600)),
-              onTap: () => _forceLogout('Вы вышли из аккаунта'),
+            _buildDrawerTile(
+              icon: Icons.help_outline_rounded,
+              title: 'Частые вопросы (FAQ)',
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  buildAppPageRoute(const FaqScreen()),
+                );
+              },
+            ),
+            _buildDrawerTile(
+              icon: Icons.info_outline_rounded,
+              title: 'О сервисе',
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  buildAppPageRoute(const AboutScreen()),
+                );
+              },
             ),
           ],
         ),
@@ -1759,11 +1577,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildHomeTab() {
     final c = context.appColors;
-    return Stack(
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 36),
       children: [
-        ListView(
-          padding: const EdgeInsets.only(bottom: 100),
-          children: [
             // 1. Активный заказ и незакрытый долг (если есть)
             if (_phone != null)
               StreamBuilder<QuerySnapshot>(
@@ -1995,66 +1811,16 @@ class _HomeScreenState extends State<HomeScreen> {
             // 2. Карточка лояльности (бонусы + карта заправок)
             _buildLoyaltySummaryCard(),
 
-            // 3. Карточка «Магазин» с живым бейджем корзины
-            _buildStoreBannerCard(),
-
-            // 4. Сетка блока «Услуги»
-            _buildServicesGrid(),
-
-            // 5. Лента событий и акций
+            // 3. Лента событий и акций
             const SizedBox(height: 20),
             _buildNewsFeed(),
           ],
-        ),
-
-        // Кнопка чата с бейджем непрочитанных
-        if (_phone != null)
-          Positioned(
-            bottom: 20,
-            right: 16,
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('chat_rooms')
-                  .where('participants', arrayContains: _phone)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                int unread = 0;
-                if (snapshot.hasData) {
-                  for (final doc in snapshot.data!.docs) {
-                    final data = doc.data() as Map<String, dynamic>;
-                    if ((data['unread_count'] as int? ?? 0) > 0 &&
-                        data['last_sender'] != _phone) {
-                      unread += (data['unread_count'] as int);
-                    }
-                  }
-                }
-                return Badge(
-                  isLabelVisible: unread > 0,
-                  label: Text(unread.toString()),
-                  offset: const Offset(-4, -4),
-                  backgroundColor: c.danger,
-                  child: FloatingActionButton(
-                    heroTag: 'chat_btn',
-                    onPressed: () => Navigator.push(
-                      context,
-                      buildAppPageRoute(const SupportChatScreen()),
-                    ),
-                    backgroundColor: c.accent,
-                    foregroundColor: Colors.white,
-                    child: const Icon(Icons.chat_bubble_outline_rounded),
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
-    final isDark = context.isDarkMode;
 
     if (_phone == null || _isLoading) {
       return Scaffold(
@@ -2065,24 +1831,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: c.background,
+      resizeToAvoidBottomInset: false,
       drawer: _buildDrawer(),
       appBar: AppBar(
         title: _currentIndex == 0
-            ? const BrandMonogram(height: 22, showWordmark: true)
+            ? const BrandMonogram(height: 20, showWordmark: true)
             : Text(
                 'Профиль',
                 style: AppTheme.displayStyle(fontSize: 19, color: c.textPrimary),
               ),
         actions: [
-          IconButton(
-            tooltip: isDark ? 'Светлая тема' : 'Тёмная тема',
-            icon: Icon(
-              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-              color: isDark ? c.warning : c.textPrimary,
-              size: 21,
-            ),
-            onPressed: _toggleTheme,
-          ),
           IconButton(
             tooltip: 'Уведомления',
             icon: Icon(Icons.notifications_none_rounded, color: c.textPrimary),
@@ -2092,16 +1850,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 buildAppPageRoute(const NotificationsScreen()),
               );
             },
-          ),
-          IconButton(
-            tooltip: 'Профиль',
-            icon: Icon(
-              _currentIndex == 1
-                  ? Icons.person_rounded
-                  : Icons.person_outline_rounded,
-              color: _currentIndex == 1 ? c.accentText : c.textPrimary,
-            ),
-            onPressed: () => setState(() => _currentIndex = 1),
           ),
           const SizedBox(width: 4),
         ],
@@ -2116,83 +1864,146 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border(top: BorderSide(color: c.border, width: 1)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 62,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() => _currentIndex = 0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _currentIndex == 0
-                              ? Icons.home_rounded
-                              : Icons.home_outlined,
-                          color: _currentIndex == 0
-                              ? c.accentText
-                              : c.textSecondary,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Главная',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: _currentIndex == 0
-                                ? c.accentText
-                                : c.textSecondary,
-                            fontWeight: _currentIndex == 0
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      floatingActionButton: AnimatedBuilder(
+        animation: storeCart,
+        builder: (_, __) {
+          final int cartCount = storeCart.totalCount;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              SizedBox(
+                width: 56,
+                height: 56,
+                child: FloatingActionButton(
+                  heroTag: 'home_plus_fab',
+                  elevation: 3,
+                  highlightElevation: 5,
+                  backgroundColor: c.accent,
+                  foregroundColor: Colors.white,
+                  shape: const CircleBorder(),
+                  onPressed: _showCreateActionSheet,
+                  child: const Icon(Icons.add_rounded, size: 30),
                 ),
-                Expanded(
-                  child: Center(
-                    child: InkWell(
-                      onTap: _showCreateActionSheet,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        width: 48,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: c.accent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          Icons.add_rounded,
-                          color: Colors.white,
-                          size: 28,
+              ),
+              if (cartCount > 0)
+                Positioned(
+                  top: -2,
+                  right: -2,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1.5),
+                      constraints:
+                          const BoxConstraints(minWidth: 18, minHeight: 18),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.accent, width: 1.5),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        cartCount > 99 ? '99+' : '$cartCount',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: c.accentText,
+                          height: 1.0,
                         ),
                       ),
                     ),
                   ),
                 ),
-                Expanded(
-                  child: InkWell(
+            ],
+          );
+        },
+      ),
+      bottomNavigationBar: BottomAppBar(
+        color: c.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: Colors.black.withOpacity(0.18),
+        notchMargin: 6,
+        shape: const CircularNotchedRectangle(),
+        padding: EdgeInsets.zero,
+        height: 60,
+        child: Row(
+          children: [
+            // 1. Главная
+            Expanded(
+              child: InkWell(
+                onTap: () => setState(() => _currentIndex = 0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _currentIndex == 0
+                          ? Icons.home_rounded
+                          : Icons.home_outlined,
+                      color:
+                          _currentIndex == 0 ? c.accentText : c.textSecondary,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Главная',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color:
+                            _currentIndex == 0 ? c.accentText : c.textSecondary,
+                        fontWeight: _currentIndex == 0
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Плавный вырез под центральную кнопку «+»
+            const SizedBox(width: 72),
+
+            // 3. Профиль (с красной точкой при непрочитанном обновлении заказа)
+            Expanded(
+              child: StreamBuilder<QuerySnapshot>(
+                stream: _unreadOrdersStream,
+                builder: (context, unreadSnap) {
+                  final bool hasUnreadOrder =
+                      unreadSnap.hasData && unreadSnap.data!.docs.isNotEmpty;
+                  return InkWell(
                     onTap: () => setState(() => _currentIndex = 1),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
-                          _currentIndex == 1
-                              ? Icons.person_rounded
-                              : Icons.person_outline_rounded,
-                          color: _currentIndex == 1
-                              ? c.accentText
-                              : c.textSecondary,
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              _currentIndex == 1
+                                  ? Icons.person_rounded
+                                  : Icons.person_outline_rounded,
+                              color: _currentIndex == 1
+                                  ? c.accentText
+                                  : c.textSecondary,
+                            ),
+                            if (hasUnreadOrder)
+                              Positioned(
+                                top: -2,
+                                right: -3,
+                                child: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: c.danger,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: c.surface,
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -2209,11 +2020,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
+                  );
+                },
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

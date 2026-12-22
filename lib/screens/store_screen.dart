@@ -26,6 +26,22 @@ class _StoreScreenState extends State<StoreScreen> {
   String _conditionFilter = 'Все'; // 'Все' | 'Новый' | 'Б/У'
   String? _selectedCategoryId;
 
+  late Stream<QuerySnapshot> _categoriesStream;
+  late Stream<QuerySnapshot> _productsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _initStreams();
+  }
+
+  void _initStreams() {
+    _categoriesStream =
+        FirebaseFirestore.instance.collection('shop_categories').snapshots();
+    _productsStream =
+        FirebaseFirestore.instance.collection('products').snapshots();
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -474,8 +490,7 @@ class _StoreScreenState extends State<StoreScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return StreamBuilder<QuerySnapshot>(
-      stream:
-          FirebaseFirestore.instance.collection('shop_categories').snapshots(),
+      stream: _categoriesStream,
       builder: (context, catSnap) {
         final allCategories = (catSnap.data?.docs.toList() ?? [])
           ..sort(_compareCats);
@@ -498,7 +513,7 @@ class _StoreScreenState extends State<StoreScreen> {
             allCategories.where((c) => parentById[c.id] == null).toList();
 
         return StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance.collection('products').snapshots(),
+          stream: _productsStream,
           builder: (context, prodSnap) {
             final allProducts = (prodSnap.data?.docs.toList() ?? [])
               ..sort((a, b) {
@@ -761,24 +776,63 @@ class _StoreScreenState extends State<StoreScreen> {
 
                       // Основной контент: полка «🔥 Хиты и скидки» + сетка 2 в ряд
                       Expanded(
-                        child: prodSnap.connectionState ==
-                                ConnectionState.waiting
-                            ? GridView.builder(
-                                padding: const EdgeInsets.all(12),
-                                itemCount: 6,
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  crossAxisSpacing: 10,
-                                  mainAxisSpacing: 10,
-                                  mainAxisExtent: 260,
-                                ),
-                                itemBuilder: (_, __) => const AppShimmerBox(
-                                  height: 260,
-                                  borderRadius: 12,
+                        child: prodSnap.hasError
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.cloud_off_rounded,
+                                          size: 52, color: c.textSecondary),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'Не удалось загрузить товары',
+                                        style: AppTheme.displayStyle(
+                                          fontSize: 16,
+                                          color: c.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Проверьте подключение к интернету и попробуйте снова.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: c.textSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      ElevatedButton.icon(
+                                        onPressed: () =>
+                                            setState(_initStreams),
+                                        icon: const Icon(Icons.refresh_rounded,
+                                            size: 18),
+                                        label: const Text('Повторить'),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               )
-                            : filtered.isEmpty
+                            : (prodSnap.connectionState ==
+                                        ConnectionState.waiting &&
+                                    !prodSnap.hasData)
+                                ? GridView.builder(
+                                    padding: const EdgeInsets.all(12),
+                                    itemCount: 6,
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      crossAxisSpacing: 10,
+                                      mainAxisSpacing: 10,
+                                      mainAxisExtent: 260,
+                                    ),
+                                    itemBuilder: (_, __) => const AppShimmerBox(
+                                      height: 260,
+                                      borderRadius: 12,
+                                    ),
+                                  )
+                                : filtered.isEmpty
                                 ? Center(
                                     child: Padding(
                                       padding: const EdgeInsets.all(24),
