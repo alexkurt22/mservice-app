@@ -41,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   StreamSubscription<DocumentSnapshot>? _userSubscription;
   Stream<QuerySnapshot>? _unreadOrdersStream;
+  Stream<QuerySnapshot>? _notificationsStream;
   int _maxDiscountPercentUI = 100;
   int _punchCycle = 5;
 
@@ -148,7 +149,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
-    final loadedPhone = prefs.getString('phone');
+    final rawPhone = prefs.getString('phone');
+    final trimmedPhone = rawPhone?.trim();
+    final loadedPhone = (trimmedPhone != null && trimmedPhone.isNotEmpty)
+        ? (normalizeTmPhone(trimmedPhone) ?? trimmedPhone)
+        : null;
     setState(() {
       _phone = loadedPhone;
       _clientName = prefs.getString('client_name');
@@ -157,6 +162,13 @@ class _HomeScreenState extends State<HomeScreen> {
               .collection('orders')
               .where('phone', isEqualTo: loadedPhone)
               .where('has_unread_update', isEqualTo: true)
+              .snapshots()
+          : null;
+      _notificationsStream = loadedPhone != null
+          ? FirebaseFirestore.instance
+              .collection('clients')
+              .doc(loadedPhone)
+              .collection('notifications')
               .snapshots()
           : null;
       _isLoading = false;
@@ -1841,13 +1853,47 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: AppTheme.displayStyle(fontSize: 19, color: c.textPrimary),
               ),
         actions: [
-          IconButton(
-            tooltip: 'Уведомления',
-            icon: Icon(Icons.notifications_none_rounded, color: c.textPrimary),
-            onPressed: () {
-              Navigator.push(
-                context,
-                buildAppPageRoute(const NotificationsScreen()),
+          StreamBuilder<QuerySnapshot>(
+            stream: _notificationsStream,
+            builder: (context, notifSnap) {
+              int unreadCount = 0;
+              if (notifSnap.hasData) {
+                for (final doc in notifSnap.data!.docs) {
+                  final data = doc.data() as Map<String, dynamic>?;
+                  if (data != null && data['is_read'] != true) {
+                    unreadCount++;
+                  }
+                }
+              }
+              final String badgeText =
+                  unreadCount > 99 ? '99+' : '$unreadCount';
+              return IconButton(
+                tooltip: 'Уведомления',
+                icon: Badge(
+                  isLabelVisible: unreadCount > 0,
+                  backgroundColor: c.danger,
+                  textColor: Colors.white,
+                  label: Text(
+                    badgeText,
+                    style: AppTheme.displayStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  child: Icon(
+                    unreadCount > 0
+                        ? Icons.notifications_rounded
+                        : Icons.notifications_none_rounded,
+                    color: c.textPrimary,
+                  ),
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    buildAppPageRoute(const NotificationsScreen()),
+                  );
+                },
               );
             },
           ),

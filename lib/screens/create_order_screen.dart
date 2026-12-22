@@ -124,31 +124,53 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 
   void _showImageSourceDialog() {
+    final c = context.appColors;
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt, color: Colors.blue),
-              title: const Text('Сделать фото'),
-              onTap: () {
-                Navigator.pop(context);
-                _pickImage(ImageSource.camera);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library, color: Colors.orange),
-              title: const Text('Выбрать из галереи'),
-              onTap: () {
-                Navigator.pop(context);
-                _pickImage(ImageSource.gallery);
-              },
-            ),
-          ],
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: c.accent.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.camera_alt_outlined, color: c.accentText),
+                ),
+                title: Text('Сделать фото',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: c.textPrimary)),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickImage(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: c.accent.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.photo_library_outlined, color: c.accentText),
+                ),
+                title: Text('Выбрать из галереи',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: c.textPrimary)),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickImage(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -275,24 +297,20 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   void _onPaymentMethodSelected(String method) {
     if (method == 'Перечисление') {
-      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final c = context.appColors;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: Theme.of(context).cardColor,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Row(
             children: [
-              const Icon(Icons.info_outline, color: Colors.orange, size: 28),
-              const SizedBox(width: 12),
+              Icon(Icons.info_outline_rounded, color: c.warning, size: 26),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Оплата перечислением',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
+                  style: AppTheme.displayStyle(
+                    fontSize: 17,
+                    color: c.textPrimary,
                   ),
                 ),
               ),
@@ -301,48 +319,30 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           content: Text(
             'Для оплаты перечислением вам требуется предварительно связаться с администрацией.\n\nОбратите внимание: цены могут отличаться, и мы работаем по предоплате.',
             style: TextStyle(
-              color: isDark ? Colors.white70 : Colors.black87,
+              color: c.textSecondary,
               height: 1.5,
-              fontSize: 15,
+              fontSize: 14.5,
             ),
           ),
-          actionsPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
                 setState(() => _selectedPaymentMethod = 'Наличные');
               },
-              child: const Text('Отмена', style: TextStyle(color: Colors.grey)),
+              child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
             ),
             ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue[600],
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
               onPressed: () {
                 Navigator.pop(ctx);
                 setState(() => _selectedPaymentMethod = 'Перечисление');
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (context) => const SupportChatScreen(),
-                  ),
+                  buildAppPageRoute(const SupportChatScreen()),
                 );
               },
-              icon: const Icon(Icons.chat, color: Colors.white, size: 20),
-              label: const Text(
-                'Связаться в чате',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+              label: const Text('Связаться в чате'),
             ),
           ],
         ),
@@ -361,21 +361,23 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       appBar: AppBar(
         title: const Text('Вызов мастера'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // --- БЛОК 1: НАПРАВЛЕНИЯ ---
-            Text(
-              'КАТЕГОРИЯ',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: c.textSecondary,
-                letterSpacing: 1.2,
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16.0, 20.0, 16.0, 28.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // --- БЛОК 1: НАПРАВЛЕНИЯ ---
+              Text(
+                'КАТЕГОРИЯ',
+                style: AppTheme.displayStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: c.textSecondary,
+                  letterSpacing: 1.1,
+                ),
               ),
-            ),
             const SizedBox(height: 10),
             SizedBox(
               height: 102,
@@ -620,8 +622,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               isLoading: _isLoading,
               onPressed: _submitOrder,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
           ],
+        ),
         ),
       ),
     );

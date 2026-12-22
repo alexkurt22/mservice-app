@@ -31,31 +31,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
   
   // --- ЛОГИКА ВЫХОДА С ПОДТВЕРЖДЕНИЕМ ---
   Future<void> _logout() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+    final c = context.appColors;
+
     final bool? confirm = await showDialog<bool>(
       context: context,
-      builder: (BuildContext context) {
+      builder: (BuildContext dialogCtx) {
         return AlertDialog(
-          backgroundColor: Theme.of(context).cardColor,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.logout, color: Colors.redAccent),
-              SizedBox(width: 8),
-              Text('Выход', style: TextStyle(fontWeight: FontWeight.bold)),
+              Icon(Icons.logout_rounded, color: c.danger),
+              const SizedBox(width: 8),
+              Text(
+                'Выход',
+                style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
+              ),
             ],
           ),
-          content: Text('Вы точно хотите выйти из своего аккаунта?', style: TextStyle(color: isDark ? Colors.white : Colors.black87)),
+          content: Text(
+            'Вы точно хотите выйти из своего аккаунта?',
+            style: TextStyle(color: c.textSecondary),
+          ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Отмена', style: TextStyle(color: Colors.grey)),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Выйти', style: TextStyle(color: Colors.white)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: c.danger,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Выйти'),
             ),
           ],
         );
@@ -76,7 +83,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // --- ЛОГИКА ПЕРЕВОДА БОНУСОВ ---
   void _showTransferDialog(int currentBalance) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
     final phoneController = TextEditingController(text: '+993');
     final amountController = TextEditingController();
     bool isTransferring = false;
@@ -87,73 +94,94 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setStateDialog) {
           return AlertDialog(
-            backgroundColor: Theme.of(context).cardColor,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text('Поделиться бонусами', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: isDark ? Colors.white : Colors.black87)),
+            title: Text(
+              'Поделиться бонусами',
+              style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
+            ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Бонусы будут зачислены другу. Если у него нет приложения, они будут "в ожидании" до регистрации.', style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.blueGrey)),
+                Text(
+                  'Бонусы будут зачислены другу. Если у него нет приложения, они будут «в ожидании» до регистрации.',
+                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: phoneController,
                   keyboardType: TextInputType.phone,
-                  style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-                  decoration: InputDecoration(
+                  style: TextStyle(color: c.textPrimary),
+                  decoration: const InputDecoration(
                     labelText: 'Номер телефона (+993...)',
-                    labelStyle: TextStyle(color: isDark ? Colors.white54 : Colors.grey[700]),
-                    filled: true, fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                    prefixIcon: Icon(Icons.phone, color: isDark ? Colors.white54 : Colors.grey[600]),
+                    prefixIcon: Icon(Icons.phone_outlined),
                   ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: amountController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(color: isDark ? Colors.white : Colors.black87),
+                  style: TextStyle(color: c.textPrimary),
                   decoration: InputDecoration(
                     labelText: 'Количество бонусов',
-                    labelStyle: TextStyle(color: isDark ? Colors.white54 : Colors.grey[700]),
-                    filled: true, fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                    prefixIcon: Icon(Icons.stars_rounded, color: context.appColors.accentText),
+                    prefixIcon: Icon(Icons.stars_rounded, color: c.accentText),
                   ),
                 ),
               ],
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена', style: TextStyle(color: Colors.grey))),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
+              ),
               isTransferring
-                  ? const CircularProgressIndicator()
+                  ? SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: c.accent,
+                      ),
+                    )
                   : ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[600]),
                       onPressed: () async {
-                        final recipientPhone = normalizeTmPhone(phoneController.text.trim());
-                        final amount = int.tryParse(amountController.text.trim()) ?? 0;
+                        final recipientPhone =
+                            normalizeTmPhone(phoneController.text.trim());
+                        final amount =
+                            int.tryParse(amountController.text.trim()) ?? 0;
 
                         if (recipientPhone == null || amount <= 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Проверьте номер (+993 + 60–65, 70–72) и сумму'), backgroundColor: Colors.red));
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: const Text(
+                                'Проверьте номер (+993 + 60–65, 70–72) и сумму'),
+                            backgroundColor: c.danger,
+                          ));
                           return;
                         }
                         if (amount > currentBalance) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Недостаточно бонусов'), backgroundColor: Colors.red));
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: const Text('Недостаточно бонусов'),
+                            backgroundColor: c.danger,
+                          ));
                           return;
                         }
-                        final myNormalized = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
+                        final myNormalized =
+                            normalizeTmPhone(widget.phone) ?? widget.phone.trim();
                         if (recipientPhone == myNormalized) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нельзя отправить бонусы самому себе'), backgroundColor: Colors.red));
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: const Text(
+                                'Нельзя отправить бонусы самому себе'),
+                            backgroundColor: c.danger,
+                          ));
                           return;
                         }
 
                         setStateDialog(() => isTransferring = true);
                         await _processTransaction(recipientPhone, amount, ctx);
                       },
-                      child: const Text('Отправить', style: TextStyle(color: Colors.white)),
+                      child: const Text('Отправить'),
                     ),
             ],
           );
-        }
+        },
       ),
     );
   }
@@ -253,22 +281,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _confirmCancelPendingTransfer(
       String txId, String recipientPhone, int amount) async {
+    final c = context.appColors;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Отменить перевод?', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(
+          'Отменить перевод?',
+          style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
+        ),
         content: Text(
           'Вернуть $amount бонусов, отправленных на номер $recipientPhone, обратно на ваш баланс?',
+          style: TextStyle(color: c.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Нет', style: TextStyle(color: Colors.grey)),
+            child: Text('Нет', style: TextStyle(color: c.textSecondary)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[700]),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: c.warning,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Отменить и вернуть', style: TextStyle(color: Colors.white)),
+            child: const Text('Отменить и вернуть'),
           ),
         ],
       ),
@@ -303,7 +339,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // --- ОКНО ВВОДА ДАННЫХ ПРОФИЛЯ ---
   Future<void> _showProfileForm() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
     String? selectedGender;
     DateTime? selectedDate;
 
@@ -313,23 +349,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setStateDialog) {
           return AlertDialog(
-            backgroundColor: Theme.of(context).cardColor,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text('Личные данные', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+            title: Text(
+              'Личные данные',
+              style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
+            ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Укажите данные для получения подарков на День Рождения. Внимание: изменить их позже нельзя!', style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.blueGrey)),
+                Text(
+                  'Укажите данные для получения подарков на День Рождения. Внимание: изменить их позже нельзя!',
+                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  dropdownColor: Theme.of(context).cardColor,
-                  style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-                  decoration: InputDecoration(
-                    labelText: 'Ваш пол', 
-                    labelStyle: TextStyle(color: isDark ? Colors.white54 : Colors.grey[700]),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.grey[700]! : Colors.grey[400]!)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+                  dropdownColor: c.surface,
+                  style: TextStyle(color: c.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Ваш пол',
                   ),
                   value: selectedGender,
                   items: const [
@@ -340,6 +376,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 12),
                 InkWell(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusControl),
                   onTap: () async {
                     final date = await showDatePicker(
                       context: context,
@@ -350,16 +387,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     if (date != null) setStateDialog(() => selectedDate = date);
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 14),
                     decoration: BoxDecoration(
-                      border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey.shade400),
-                      borderRadius: BorderRadius.circular(12)
+                      color: c.surfaceSubtle,
+                      border: Border.all(color: c.border),
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.radiusControl),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(selectedDate == null ? 'Дата рождения' : '${selectedDate!.day.toString().padLeft(2,'0')}.${selectedDate!.month.toString().padLeft(2,'0')}.${selectedDate!.year}', style: TextStyle(fontSize: 16, color: selectedDate == null ? (isDark ? Colors.white54 : Colors.grey[600]) : (isDark ? Colors.white : Colors.black87))),
-                        Icon(Icons.calendar_today, color: isDark ? Colors.white54 : Colors.blueGrey),
+                        Text(
+                          selectedDate == null
+                              ? 'Дата рождения'
+                              : '${selectedDate!.day.toString().padLeft(2, '0')}.${selectedDate!.month.toString().padLeft(2, '0')}.${selectedDate!.year}',
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: selectedDate == null
+                                ? c.textSecondary
+                                : c.textPrimary,
+                          ),
+                        ),
+                        Icon(Icons.calendar_today_outlined,
+                            size: 19, color: c.textSecondary),
                       ],
                     ),
                   ),
@@ -367,22 +418,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Позже', style: TextStyle(color: Colors.grey))),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Позже', style: TextStyle(color: c.textSecondary)),
+              ),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[600]),
-                onPressed: (selectedGender != null && selectedDate != null) ? () async {
-                  final formattedDate = '${selectedDate!.day.toString().padLeft(2,'0')}.${selectedDate!.month.toString().padLeft(2,'0')}.${selectedDate!.year}';
-                  await FirebaseFirestore.instance.collection('clients').doc(widget.phone).set({
-                    'gender': selectedGender,
-                    'birth_date': formattedDate,
-                  }, SetOptions(merge: true));
-                  if (mounted) Navigator.pop(ctx);
-                } : null,
-                child: const Text('Сохранить', style: TextStyle(color: Colors.white)),
-              )
+                onPressed: (selectedGender != null && selectedDate != null)
+                    ? () async {
+                        final formattedDate =
+                            '${selectedDate!.day.toString().padLeft(2, '0')}.${selectedDate!.month.toString().padLeft(2, '0')}.${selectedDate!.year}';
+                        await FirebaseFirestore.instance
+                            .collection('clients')
+                            .doc(widget.phone)
+                            .set({
+                          'gender': selectedGender,
+                          'birth_date': formattedDate,
+                        }, SetOptions(merge: true));
+                        if (mounted) Navigator.pop(ctx);
+                      }
+                    : null,
+                child: const Text('Сохранить'),
+              ),
             ],
           );
-        }
+        },
       ),
     );
   }
@@ -721,15 +780,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 14),
 
-              // КАРТОЧКА БАЛАНСА БОНУСОВ
+              // КАРТОЧКА БАЛАНСА БОНУСОВ (адаптивная для Light/Dark, без переполнения на 360px)
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1E2229),
-                  borderRadius: BorderRadius.circular(14),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      c.surface,
+                      Color.alphaBlend(
+                        c.accent.withOpacity(isDark ? 0.11 : 0.06),
+                        c.surface,
+                      ),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
                   border: Border.all(
-                    color: isDark ? c.border : const Color(0xFF2F3542),
-                    width: 1,
+                    color: c.accent.withOpacity(isDark ? 0.45 : 0.35),
+                    width: 1.2,
                   ),
                 ),
                 child: Column(
@@ -739,103 +808,135 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const BrandMonogram(
-                              height: 16,
-                              letterColor: Colors.white,
-                              dividerColor: Color(0xFF3B82F6),
-                            ),
+                            const BrandMonogram(height: 16),
                             const SizedBox(width: 8),
                             Text(
                               'BONUS',
                               style: AppTheme.displayStyle(
                                 fontSize: 12,
-                                color: Colors.white70,
+                                color: c.textSecondary,
                                 letterSpacing: 1.6,
                               ),
                             ),
                           ],
                         ),
-                        const Icon(Icons.stars_rounded,
-                            color: Color(0xFF3B82F6), size: 24),
+                        Icon(Icons.stars_rounded,
+                            color: c.accentText, size: 22),
                       ],
                     ),
-                    const SizedBox(height: 18),
-                    const Text('Ваш баланс бонусов:',
-                        style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Ваш баланс бонусов:',
+                      style: TextStyle(color: c.textSecondary, fontSize: 13),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       '$points бонусов',
                       style: AppTheme.displayStyle(
-                        fontSize: 30,
-                        color: Colors.white,
+                        fontSize: 28,
+                        color: c.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    if (widget.maxDiscountPercent > 0) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Оплата бонусами до ${widget.maxDiscountPercent}%',
+                        style: TextStyle(
+                          color: c.accentText,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        if (widget.maxDiscountPercent > 0)
-                          Text(
-                            'Оплата бонусами до ${widget.maxDiscountPercent}%',
-                            style: const TextStyle(
-                                color: Colors.white60, fontSize: 11),
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        Row(
-                          children: [
-                            GestureDetector(
+                        Expanded(
+                          child: Material(
+                            color: c.accent,
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusControl),
+                            child: InkWell(
                               onTap: () => _showTransferDialog(points),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 11, vertical: 8),
-                                margin: const EdgeInsets.only(right: 8),
-                                decoration: BoxDecoration(
-                                  color: c.accent,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Row(
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusControl),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 10),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(Icons.card_giftcard,
-                                        color: Colors.white, size: 14),
-                                    SizedBox(width: 5),
-                                    Text('Перевести',
+                                    Icon(Icons.card_giftcard_rounded,
+                                        color: Colors.white, size: 16),
+                                    SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'Перевести',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600)),
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
                             ),
-                            GestureDetector(
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Material(
+                            color: c.surfaceSubtle,
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusControl),
+                            child: InkWell(
                               onTap: () => Navigator.push(
                                 context,
                                 buildAppPageRoute(
-                                    BonusHistoryScreen(phone: widget.phone)),
+                                  BonusHistoryScreen(phone: widget.phone),
+                                ),
                               ),
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusControl),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 8),
+                                    horizontal: 10, vertical: 10),
                                 decoration: BoxDecoration(
-                                  color: Colors.white12,
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(
+                                      AppTheme.radiusControl),
+                                  border: Border.all(color: c.border, width: 1),
                                 ),
-                                child: const Row(
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Text('История',
+                                    Flexible(
+                                      child: Text(
+                                        'История',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600)),
-                                    Icon(Icons.chevron_right,
-                                        color: Colors.white, size: 16),
+                                          color: c.textPrimary,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(Icons.chevron_right_rounded,
+                                        color: c.textSecondary, size: 17),
                                   ],
                                 ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
@@ -876,12 +977,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Бонусы в пути (ждут регистрации друга):',
                         style: TextStyle(
-                          color: Colors.orange,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                          color: c.warning,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -893,11 +994,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: isDark
-                                ? Colors.orange[900]?.withOpacity(0.2)
-                                : Colors.orange[50],
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.orange[200]!),
+                            color: c.warning.withOpacity(isDark ? 0.14 : 0.08),
+                            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                            border: Border.all(
+                              color: c.warning.withOpacity(0.45),
+                              width: 1,
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -908,8 +1010,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   Expanded(
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.access_time_filled,
-                                            color: Colors.orange, size: 18),
+                                        Icon(Icons.access_time_filled,
+                                            color: c.warning, size: 18),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
@@ -917,11 +1019,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight: FontWeight.w600,
                                               fontSize: 13,
-                                              color: isDark
-                                                  ? Colors.white
-                                                  : Colors.black87,
+                                              color: c.textPrimary,
                                             ),
                                           ),
                                         ),
@@ -930,10 +1030,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                   Text(
                                     '$amount бонусов',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.orange,
+                                    style: AppTheme.displayStyle(
                                       fontSize: 14,
+                                      color: c.warning,
                                     ),
                                   ),
                                 ],
@@ -943,7 +1042,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 alignment: Alignment.centerRight,
                                 child: TextButton.icon(
                                   style: TextButton.styleFrom(
-                                    foregroundColor: Colors.red[700],
+                                    foregroundColor: c.danger,
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 10, vertical: 4),
                                     minimumSize: Size.zero,
@@ -951,11 +1050,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                   onPressed: () => _confirmCancelPendingTransfer(
                                       doc.id, recPhone, amount),
-                                  icon: const Icon(Icons.undo, size: 16),
+                                  icon: const Icon(Icons.undo_rounded, size: 16),
                                   label: const Text(
                                     'Отменить и вернуть',
                                     style: TextStyle(
-                                        fontWeight: FontWeight.bold, fontSize: 12),
+                                        fontWeight: FontWeight.w600, fontSize: 12),
                                   ),
                                 ),
                               ),
@@ -993,22 +1092,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   return GestureDetector(
                     onTap: () => Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => const MyOrdersScreen()),
+                      buildAppPageRoute(const MyOrdersScreen()),
                     ),
                     child: Container(
                       margin: const EdgeInsets.only(bottom: 16),
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.red[900]?.withOpacity(0.4)
-                            : Colors.red[50],
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.red, width: 1.5),
+                        color: c.danger.withOpacity(isDark ? 0.16 : 0.08),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                        border: Border.all(
+                            color: c.danger.withOpacity(0.55), width: 1.2),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.money_off_csred,
-                              color: Colors.red, size: 28),
+                          Icon(Icons.warning_amber_rounded,
+                              color: c.danger, size: 26),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -1016,27 +1114,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               children: [
                                 Text(
                                   'Незакрытый долг: ${formatOrderAmount(totalDebt)} TMT',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
+                                  style: AppTheme.displayStyle(
                                     fontSize: 15,
-                                    color: isDark
-                                        ? Colors.red[200]
-                                        : Colors.red[800],
+                                    color: c.danger,
                                   ),
                                 ),
                                 Text(
                                   'Заказов с долгом: $debtCount • Нажмите для деталей',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: isDark
-                                        ? Colors.white70
-                                        : Colors.red[700],
+                                    color: c.textSecondary,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.chevron_right, color: Colors.red),
+                          Icon(Icons.chevron_right_rounded, color: c.danger),
                         ],
                       ),
                     ),

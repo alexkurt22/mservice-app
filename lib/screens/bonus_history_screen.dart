@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../theme/app_theme.dart';
+
 class BonusHistoryScreen extends StatelessWidget {
   final String phone;
 
@@ -8,15 +10,12 @@ class BonusHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: const Text('История бонусов', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 1,
+        title: const Text('История бонусов'),
       ),
       body: StreamBuilder<QuerySnapshot>(
         // Читаем подколлекцию bonus_history у конкретного клиента
@@ -33,63 +32,107 @@ class BonusHistoryScreen extends StatelessWidget {
 
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
             return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.history, size: 64, color: isDark ? Colors.grey[700] : Colors.blueGrey[200]),
-                  const SizedBox(height: 16),
-                  Text('История операций пуста', style: TextStyle(fontSize: 16, color: isDark ? Colors.grey[500] : Colors.blueGrey[500])),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.history_rounded,
+                      size: 64,
+                      color: c.textSecondary.withOpacity(0.55),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'История операций пуста',
+                      style: AppTheme.displayStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           }
 
           final docs = snapshot.data!.docs;
 
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: docs.length,
-            separatorBuilder: (_, __) => Divider(height: 1, color: isDark ? Colors.grey[800] : Colors.grey[300]),
-            itemBuilder: (context, index) {
-              final data = docs[index].data() as Map<String, dynamic>;
-              final int amount = data['amount'] ?? 0;
-              final String description = data['description'] ?? 'Операция';
-              final Timestamp? time = data['created_at'] as Timestamp?;
-              
-              String timeStr = '';
-              if (time != null) {
-                final date = time.toDate();
-                timeStr = '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-              }
+          return SafeArea(
+            top: false,
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              itemCount: docs.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final data = docs[index].data() as Map<String, dynamic>;
+                final int amount = ((data['amount'] ?? 0) as num).toInt();
+                final String description = data['description'] ?? 'Операция';
+                final Timestamp? time = data['created_at'] as Timestamp?;
 
-              final isPositive = amount > 0;
+                String timeStr = '';
+                if (time != null) {
+                  final date = time.toDate();
+                  timeStr =
+                      '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+                }
 
-              return Container(
-                color: Theme.of(context).cardColor,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  leading: CircleAvatar(
-                    backgroundColor: isPositive 
-                        ? (isDark ? Colors.green[900]?.withOpacity(0.3) : Colors.green[50]) 
-                        : (isDark ? Colors.orange[900]?.withOpacity(0.3) : Colors.orange[50]),
-                    child: Icon(
-                      isPositive ? Icons.add_circle : Icons.remove_circle,
-                      color: isPositive ? Colors.green : Colors.orange,
+                final isPositive = amount > 0;
+                final opColor = isPositive ? c.success : c.warning;
+
+                return Container(
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                    border: Border.all(color: c.border, width: 1),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    leading: CircleAvatar(
+                      backgroundColor: opColor.withOpacity(0.14),
+                      child: Icon(
+                        isPositive
+                            ? Icons.add_circle_outline_rounded
+                            : Icons.remove_circle_outline_rounded,
+                        color: opColor,
+                      ),
+                    ),
+                    title: Text(
+                      description,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    subtitle: timeStr.isNotEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              timeStr,
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          )
+                        : null,
+                    trailing: Text(
+                      isPositive ? '+$amount' : amount.toString(),
+                      style: AppTheme.displayStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: opColor,
+                      ),
                     ),
                   ),
-                  title: Text(description, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? Colors.white : Colors.black87)),
-                  subtitle: Text(timeStr, style: TextStyle(color: isDark ? Colors.grey[500] : Colors.grey[600], fontSize: 12)),
-                  trailing: Text(
-                    isPositive ? '+$amount' : amount.toString(),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 16,
-                      color: isPositive ? Colors.green[500] : Colors.orange[500],
-                    ),
-                  ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           );
         },
       ),

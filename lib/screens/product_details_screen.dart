@@ -80,7 +80,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(
-                      color: Colors.orange[800]!.withOpacity(0.92),
+                      color: context.appColors.warning.withOpacity(0.94),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: Colors.white, width: 1.2),
                     ),

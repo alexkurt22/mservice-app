@@ -64,180 +64,224 @@ class _StoreScreenState extends State<StoreScreen> {
     List<QueryDocumentSnapshot> allCategories,
     Map<String, String?> parentById,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
     final roots =
-        allCategories.where((c) => parentById[c.id] == null).toList();
+        allCategories.where((cat) => parentById[cat.id] == null).toList();
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => FractionallySizedBox(
         heightFactor: 0.78,
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 44,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey[400],
-                borderRadius: BorderRadius.circular(2),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 44,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.menu_book_outlined, color: Colors.blue),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Каталог категорий',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : Colors.black87,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.menu_book_outlined, color: c.accentText),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Каталог категорий',
+                        style: AppTheme.displayStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
+                    IconButton(
+                      icon: Icon(Icons.close, color: c.textSecondary),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  ListTile(
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    selected: _selectedCategoryId == null,
-                    selectedTileColor: Colors.blue.withOpacity(0.12),
-                    leading: const Icon(Icons.apps_rounded),
-                    title: const Text('Все товары',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    onTap: () {
-                      setState(() => _selectedCategoryId = null);
-                      Navigator.pop(ctx);
-                    },
-                  ),
-                  const SizedBox(height: 6),
-                  if (roots.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(
-                        child: Text(
-                          'Категории скоро появятся',
-                          style: TextStyle(color: Colors.grey),
+              Divider(height: 1, color: c.border),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                  children: [
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      selected: _selectedCategoryId == null,
+                      selectedTileColor: c.accent.withOpacity(0.12),
+                      selectedColor: c.accentText,
+                      leading: Icon(
+                        Icons.apps_rounded,
+                        color: _selectedCategoryId == null
+                            ? c.accentText
+                            : c.textSecondary,
+                      ),
+                      title: Text(
+                        'Все товары',
+                        style: AppTheme.displayStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: _selectedCategoryId == null
+                              ? c.accentText
+                              : c.textPrimary,
                         ),
                       ),
-                    )
-                  else
-                    ...roots.map((root) {
-                      final rData = root.data() as Map<String, dynamic>;
-                      final rName = (rData['name'] ?? '').toString();
-                      final subs = allCategories
-                          .where((c) => parentById[c.id] == root.id)
-                          .toList();
-
-                      if (subs.isEmpty) {
-                        return ListTile(
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12)),
-                          selected: _selectedCategoryId == root.id,
-                          selectedTileColor: Colors.blue.withOpacity(0.12),
-                          leading: const Icon(Icons.folder_outlined,
-                              color: Colors.blueGrey),
-                          title: Text(
-                            rName,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          onTap: () {
-                            setState(() => _selectedCategoryId = root.id);
-                            Navigator.pop(ctx);
-                          },
-                        );
-                      }
-
-                      return Card(
-                        elevation: 0,
-                        color: Theme.of(context).cardColor,
-                        margin: const EdgeInsets.only(bottom: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: isDark
-                                ? Colors.grey[800]!
-                                : Colors.grey.shade200,
+                      onTap: () {
+                        setState(() => _selectedCategoryId = null);
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                    const SizedBox(height: 6),
+                    if (roots.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: Text(
+                            'Категории скоро появятся',
+                            style: TextStyle(color: c.textSecondary),
                           ),
                         ),
-                        child: ExpansionTile(
-                          shape: const Border(),
-                          initiallyExpanded: _selectedCategoryId == root.id ||
-                              subs.any((s) => s.id == _selectedCategoryId),
-                          leading: const Icon(Icons.folder_outlined,
-                              color: Colors.blueGrey),
-                          title: Text(
-                            rName,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          children: [
-                            ListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.only(left: 44),
-                              selected: _selectedCategoryId == root.id,
-                              title: Text(
-                                'Все в «$rName»',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue[700],
-                                ),
-                              ),
-                              onTap: () {
-                                setState(() => _selectedCategoryId = root.id);
-                                Navigator.pop(ctx);
-                              },
+                      )
+                    else
+                      ...roots.map((root) {
+                        final rData = root.data() as Map<String, dynamic>;
+                        final rName = (rData['name'] ?? '').toString();
+                        final subs = allCategories
+                            .where((cat) => parentById[cat.id] == root.id)
+                            .toList();
+
+                        if (subs.isEmpty) {
+                          final bool isSel = _selectedCategoryId == root.id;
+                          return ListTile(
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            selected: isSel,
+                            selectedTileColor: c.accent.withOpacity(0.12),
+                            leading: Icon(
+                              Icons.folder_outlined,
+                              color: isSel ? c.accentText : c.textSecondary,
                             ),
-                            ...subs.map((sub) {
-                              final sName = ((sub.data()
-                                          as Map<String, dynamic>)['name'] ??
-                                      '')
-                                  .toString();
-                              return ListTile(
+                            title: Text(
+                              rName,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isSel ? c.accentText : c.textPrimary,
+                              ),
+                            ),
+                            onTap: () {
+                              setState(() => _selectedCategoryId = root.id);
+                              Navigator.pop(ctx);
+                            },
+                          );
+                        }
+
+                        return Card(
+                          elevation: 0,
+                          color: c.surfaceSubtle,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: c.border),
+                          ),
+                          child: ExpansionTile(
+                            shape: const Border(),
+                            collapsedShape: const Border(),
+                            iconColor: c.accentText,
+                            collapsedIconColor: c.textSecondary,
+                            initiallyExpanded: _selectedCategoryId == root.id ||
+                                subs.any((s) => s.id == _selectedCategoryId),
+                            leading: Icon(
+                              Icons.folder_outlined,
+                              color: c.textSecondary,
+                            ),
+                            title: Text(
+                              rName,
+                              style: AppTheme.displayStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            children: [
+                              ListTile(
                                 dense: true,
                                 contentPadding: const EdgeInsets.only(left: 44),
-                                selected: _selectedCategoryId == sub.id,
-                                selectedTileColor:
-                                    Colors.blue.withOpacity(0.10),
-                                leading: const Icon(
-                                  Icons.subdirectory_arrow_right,
-                                  size: 16,
-                                  color: Colors.grey,
+                                selected: _selectedCategoryId == root.id,
+                                selectedTileColor: c.accent.withOpacity(0.10),
+                                title: Text(
+                                  'Все в «$rName»',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: c.accentText,
+                                  ),
                                 ),
-                                title: Text(sName),
                                 onTap: () {
-                                  setState(() => _selectedCategoryId = sub.id);
+                                  setState(() => _selectedCategoryId = root.id);
                                   Navigator.pop(ctx);
                                 },
-                              );
-                            }),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
+                              ),
+                              ...subs.map((sub) {
+                                final sName = ((sub.data()
+                                            as Map<String, dynamic>)['name'] ??
+                                        '')
+                                    .toString();
+                                final bool isSubSel =
+                                    _selectedCategoryId == sub.id;
+                                return ListTile(
+                                  dense: true,
+                                  contentPadding:
+                                      const EdgeInsets.only(left: 44),
+                                  selected: isSubSel,
+                                  selectedTileColor: c.accent.withOpacity(0.10),
+                                  leading: Icon(
+                                    Icons.subdirectory_arrow_right,
+                                    size: 16,
+                                    color: isSubSel
+                                        ? c.accentText
+                                        : c.textSecondary,
+                                  ),
+                                  title: Text(
+                                    sName,
+                                    style: TextStyle(
+                                      color: isSubSel
+                                          ? c.accentText
+                                          : c.textPrimary,
+                                      fontWeight: isSubSel
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    setState(
+                                        () => _selectedCategoryId = sub.id);
+                                    Navigator.pop(ctx);
+                                  },
+                                );
+                              }),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -843,17 +887,18 @@ class _StoreScreenState extends State<StoreScreen> {
                                           Icon(
                                             Icons.storefront_outlined,
                                             size: 64,
-                                            color: Colors.grey[400],
+                                            color: c.textSecondary
+                                                .withOpacity(0.55),
                                           ),
                                           const SizedBox(height: 12),
                                           Text(
                                             allProducts.isEmpty
                                                 ? 'Товаров пока нет'
                                                 : 'Ничего не найдено',
-                                            style: TextStyle(
-                                              color: Colors.grey[500],
+                                            style: AppTheme.displayStyle(
+                                              color: c.textSecondary,
                                               fontSize: 17,
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
                                           if (_selectedCategoryId != null ||
@@ -880,8 +925,11 @@ class _StoreScreenState extends State<StoreScreen> {
                                 : AnimatedBuilder(
                                     animation: storeCart,
                                     builder: (_, __) {
+                                      final double sysBottom =
+                                          MediaQuery.of(context).padding.bottom;
                                       final double bottomSpace =
-                                          storeCart.isEmpty ? 20 : 88;
+                                          (storeCart.isEmpty ? 28 : 96) +
+                                              sysBottom;
                                       return CustomScrollView(
                                         slivers: [
                                           if (selectedCatTitle.isNotEmpty)
@@ -895,14 +943,12 @@ class _StoreScreenState extends State<StoreScreen> {
                                                     Expanded(
                                                       child: Text(
                                                         'Категория: $selectedCatTitle',
-                                                        style: TextStyle(
+                                                        style: AppTheme
+                                                            .displayStyle(
                                                           fontWeight:
-                                                              FontWeight.bold,
+                                                              FontWeight.w700,
                                                           fontSize: 14,
-                                                          color: isDark
-                                                              ? Colors.white70
-                                                              : Colors
-                                                                  .blueGrey[800],
+                                                          color: c.textPrimary,
                                                         ),
                                                       ),
                                                     ),
@@ -930,12 +976,10 @@ class _StoreScreenState extends State<StoreScreen> {
                                                         14, 14, 14, 8),
                                                 child: Text(
                                                   '🔥 Хиты и скидки',
-                                                  style: TextStyle(
+                                                  style: AppTheme.displayStyle(
                                                     fontSize: 16,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: isDark
-                                                        ? Colors.white
-                                                        : Colors.black87,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: c.textPrimary,
                                                   ),
                                                 ),
                                               ),
@@ -969,12 +1013,10 @@ class _StoreScreenState extends State<StoreScreen> {
                                                         14, 16, 14, 8),
                                                 child: Text(
                                                   'Все товары',
-                                                  style: TextStyle(
+                                                  style: AppTheme.displayStyle(
                                                     fontSize: 16,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: isDark
-                                                        ? Colors.white
-                                                        : Colors.black87,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: c.textPrimary,
                                                   ),
                                                 ),
                                               ),

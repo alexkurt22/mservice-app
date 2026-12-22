@@ -1,62 +1,99 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../theme/app_theme.dart';
+
 class FaqScreen extends StatelessWidget {
   const FaqScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.appColors;
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? Colors.white : Colors.black87,
-        elevation: 1,
-        title: const Text('Частые вопросы', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Частые вопросы'),
       ),
       body: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('settings').doc('faq').snapshots(),
+        stream: FirebaseFirestore.instance
+            .collection('settings')
+            .doc('faq')
+            .snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
           if (!snapshot.hasData || !snapshot.data!.exists) {
-            return Center(child: Text('База знаний формируется...', style: TextStyle(color: Colors.grey[500])));
+            return Center(
+              child: Text(
+                'База знаний формируется...',
+                style: TextStyle(color: c.textSecondary, fontSize: 15),
+              ),
+            );
           }
 
           final data = snapshot.data!.data() as Map<String, dynamic>;
           final List<dynamic> items = data['items'] ?? [];
 
-          if (items.isEmpty) return Center(child: Text('Вопросов пока нет', style: TextStyle(color: Colors.grey[500])));
+          if (items.isEmpty) {
+            return Center(
+              child: Text(
+                'Вопросов пока нет',
+                style: TextStyle(color: c.textSecondary, fontSize: 15),
+              ),
+            );
+          }
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                color: Theme.of(context).cardColor,
-                // ИСПРАВЛЕНА СТРОКА НИЖЕ (side: BorderSide вместо border: Border.all)
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12), 
-                  side: BorderSide(color: isDark ? Colors.grey[800]! : Colors.grey.shade200)
-                ),
-                child: ExpansionTile(
-                  iconColor: Colors.blue,
-                  title: Text(item['question'] ?? 'Вопрос', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(left: 16.0, right: 16.0, bottom: 16.0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(item['answer'] ?? '', style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, height: 1.4)),
+          return SafeArea(
+            top: false,
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  elevation: 0,
+                  color: c.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                    side: BorderSide(color: c.border, width: 1),
+                  ),
+                  child: ExpansionTile(
+                    iconColor: c.accentText,
+                    collapsedIconColor: c.textSecondary,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: Text(
+                      item['question'] ?? 'Вопрос',
+                      style: AppTheme.displayStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: c.textPrimary,
                       ),
-                    )
-                  ],
-                ),
-              );
-            },
+                    ),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            item['answer'] ?? '',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 14,
+                              height: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           );
         },
       ),

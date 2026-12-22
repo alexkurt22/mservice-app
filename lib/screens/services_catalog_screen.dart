@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import '../widgets/brand_widgets.dart';
 import 'create_order_screen.dart';
 
 class ServicesCatalogScreen extends StatelessWidget {
@@ -6,137 +8,187 @@ class ServicesCatalogScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Список услуг на основе реальной матрицы сервисного центра
+    final c = context.appColors;
+
     final List<Map<String, dynamic>> categories = [
       {
         'title': 'Ноутбуки и Макбуки',
-        'subtitle': 'Чистка от пыли, замена термопасты, замена матриц, клавиатур, ремонт питания.',
-        'icon': Icons.laptop_mac,
-        'color': Colors.blue,
+        'subtitle':
+            'Чистка от пыли, замена термопасты, замена матриц, клавиатур, ремонт питания.',
+        'icon': Icons.laptop_mac_rounded,
       },
       {
         'title': 'Смартфоны и Планшеты',
-        'subtitle': 'Замена дисплеев, аккумуляторов, разъемов зарядки, восстановление после воды.',
-        'icon': Icons.smartphone,
-        'color': Colors.orange,
+        'subtitle':
+            'Замена дисплеев, аккумуляторов, разъёмов зарядки, восстановление после воды.',
+        'icon': Icons.smartphone_rounded,
       },
       {
         'title': 'Компьютеры (ПК)',
-        'subtitle': 'Диагностика неисправностей, сборка на заказ, апгрейд комплектующих, установка ПО.',
-        'icon': Icons.desktop_windows,
-        'color': Colors.teal,
+        'subtitle':
+            'Диагностика неисправностей, сборка на заказ, апгрейд комплектующих, установка ПО.',
+        'icon': Icons.desktop_windows_rounded,
       },
       {
         'title': 'Оргтехника и Принтеры',
-        'subtitle': 'Заправка картриджей, ремонт МФУ, устранение замятия бумаги.',
-        'icon': Icons.print,
-        'color': Colors.purple,
+        'subtitle':
+            'Заправка картриджей, ремонт МФУ, устранение замятия бумаги.',
+        'icon': Icons.print_outlined,
       },
       {
         'title': 'Игровые приставки',
-        'subtitle': 'Чистка систем охлаждения (PlayStation, Xbox), замена термоинтерфейса.',
-        'icon': Icons.gamepad,
-        'color': Colors.red,
+        'subtitle':
+            'Чистка систем охлаждения (PlayStation, Xbox), замена термоинтерфейса.',
+        'icon': Icons.sports_esports_outlined,
       },
       {
         'title': 'Другая техника',
-        'subtitle': 'Любые электронные устройства и гаджеты. Проконсультируем по телефону.',
-        'icon': Icons.devices_other,
-        'color': Colors.blueGrey,
+        'subtitle':
+            'Любые электронные устройства и гаджеты. Проконсультируем по телефону.',
+        'icon': Icons.devices_other_rounded,
       },
     ];
 
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: c.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        elevation: 0,
-        title: const Text('Наши услуги', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Наши услуги'),
       ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 5))],
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: Colors.blue[50], shape: BoxShape.circle),
-                  child: Icon(Icons.verified_user, size: 40, color: Colors.blue[700]),
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  border: Border.all(color: c.border, width: 1),
                 ),
-                const SizedBox(height: 12),
-                const Text('Профессиональный ремонт', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-                const SizedBox(height: 6),
-                const Text(
-                  'Точная стоимость определяется мастером после бесплатной диагностики.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.blueGrey, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: GridView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 0.9,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-              ),
-              itemCount: categories.length,
-              itemBuilder: (context, index) {
-                final cat = categories[index];
-                return InkWell(
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => CreateOrderScreen()));
-                  },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.grey.shade200),
-                      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 5, offset: const Offset(0, 2))],
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: c.accent.withOpacity(0.11),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.verified_user_outlined,
+                        size: 34,
+                        color: c.accentText,
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: (cat['color'] as Color).withOpacity(0.1),
-                          radius: 22,
-                          child: Icon(cat['icon'], color: cat['color'], size: 24),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(cat['title'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), maxLines: 1),
-                        const SizedBox(height: 4),
-                        Expanded(
-                          child: Text(
-                            cat['subtitle'],
-                            style: TextStyle(color: Colors.grey[600], fontSize: 11),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 4,
+                    const SizedBox(height: 12),
+                    Text(
+                      'Профессиональный ремонт',
+                      textAlign: TextAlign.center,
+                      style: AppTheme.displayStyle(
+                        fontSize: 18,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Точная стоимость определяется мастером после бесплатной диагностики.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  childAspectRatio: 0.84,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final cat = categories[index];
+                    return Material(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            buildAppPageRoute(const CreateOrderScreen()),
+                          );
+                        },
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusCard),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusCard),
+                            border: Border.all(color: c.border, width: 1),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: c.accent.withOpacity(0.11),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  cat['icon'] as IconData,
+                                  color: c.accentText,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                cat['title'] as String,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.displayStyle(
+                                  fontSize: 14,
+                                  height: 1.2,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Expanded(
+                                child: Text(
+                                  cat['subtitle'] as String,
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 4,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                      ),
+                    );
+                  },
+                  childCount: categories.length,
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
-

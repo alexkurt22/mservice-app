@@ -290,7 +290,7 @@ class ProductPhotoCardBox extends StatelessWidget {
                 child: Icon(
                   Icons.image_outlined,
                   size: 42,
-                  color: Colors.grey[400],
+                  color: c.textSecondary.withOpacity(0.55),
                 ),
               ),
 

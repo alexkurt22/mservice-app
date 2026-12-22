@@ -277,13 +277,16 @@ class BrandLogo extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.border, width: 1),
       ),
-      child: image,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: image,
+      ),
     );
   }
 }
@@ -427,8 +430,10 @@ class _AppButtonState extends State<AppButton> {
               onTap: enabled ? widget.onPressed : null,
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                 child: Center(
+                  heightFactor: 1.0,
+                  widthFactor: widget.expand ? null : 1.0,
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 180),
                     child: KeyedSubtree(

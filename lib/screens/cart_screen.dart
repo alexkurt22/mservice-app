@@ -345,10 +345,6 @@ class _CartScreenState extends State<CartScreen> {
               child: const Text('В магазин'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue[700],
-                foregroundColor: Colors.white,
-              ),
               onPressed: () {
                 Navigator.pop(ctx);
                 Navigator.pushReplacement(
@@ -893,13 +889,23 @@ class _CartScreenState extends State<CartScreen> {
                     top: false,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                      child: AppButton(
-                        label: isFullyPaidByBonuses
-                            ? 'Оформить заказ • Оплачено бонусами'
-                            : 'Оформить заказ • ${formatStorePrice(cashToPay)} TMT',
-                        variant: AppButtonVariant.success,
-                        isLoading: _isSubmitting,
-                        onPressed: _submitOrder,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: AppButton(
+                              label: isFullyPaidByBonuses
+                                  ? 'Оформить заказ • Оплачено бонусами'
+                                  : 'Оформить заказ • ${formatStorePrice(cashToPay)} TMT',
+                              variant: AppButtonVariant.success,
+                              isLoading: _isSubmitting,
+                              onPressed: _submitOrder,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

@@ -72,9 +72,11 @@ class ContactsScreen extends StatelessWidget {
                   ? data['schedule'].toString().trim()
                   : BrandConfig.schedule;
 
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
+          return SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              children: [
               Center(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 18),
@@ -118,6 +120,7 @@ class ContactsScreen extends StatelessWidget {
                 onPressed: () => _openMap(address),
               ),
             ],
+            ),
           );
         },
       ),
@@ -167,9 +170,9 @@ class ContactsScreen extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       value,
-                      style: TextStyle(
+                      style: AppTheme.displayStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: c.textPrimary,
                       ),
                     ),

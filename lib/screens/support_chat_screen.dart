@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/media_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/drive_media_widgets.dart';
 
 class _ClientPendingAttachment {
@@ -104,34 +105,42 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
+    final c = context.appColors;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red[700] : null,
+        backgroundColor: isError ? c.danger : null,
       ),
     );
   }
 
   void _showAttachmentPicker() {
+    final c = context.appColors;
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
       builder: (ctx) => SafeArea(
+        top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: Colors.blue,
-                  child: Icon(Icons.photo_library, color: Colors.white),
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: c.accent.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.photo_library_outlined, color: c.accentText),
                 ),
-                title: const Text('Фото из галереи'),
-                subtitle: const Text('До 15 МБ'),
+                title: Text('Фото из галереи',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: c.textPrimary)),
+                subtitle:
+                    Text('До 15 МБ', style: TextStyle(color: c.textSecondary)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickImage(ImageSource.gallery);
@@ -139,24 +148,40 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
               ),
               if (isMobile)
                 ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Colors.teal,
-                    child: Icon(Icons.camera_alt, color: Colors.white),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: c.accent.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.camera_alt_outlined, color: c.accentText),
                   ),
-                  title: const Text('Сделать фото'),
-                  subtitle: const Text('Камера устройства'),
+                  title: Text('Сделать фото',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600, color: c.textPrimary)),
+                  subtitle: Text('Камера устройства',
+                      style: TextStyle(color: c.textSecondary)),
                   onTap: () {
                     Navigator.pop(ctx);
                     _pickImage(ImageSource.camera);
                   },
                 ),
               ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: Colors.deepOrange,
-                  child: Icon(Icons.description, color: Colors.white),
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: c.accent.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.description_outlined, color: c.accentText),
                 ),
-                title: const Text('Документ / Файл'),
-                subtitle: const Text('PDF, Word, Excel, архивы (до 15 МБ)'),
+                title: Text('Документ / Файл',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: c.textPrimary)),
+                subtitle: Text('PDF, Word, Excel, архивы (до 15 МБ)',
+                    style: TextStyle(color: c.textSecondary)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickDocument();
@@ -405,6 +430,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
     // Безопасная заглушка для старых тестовых сообщений с base64 (без декодирования)
     if (data['image_base64'] != null) {
+      final c = context.appColors;
       return Padding(
         padding: const EdgeInsets.only(bottom: 6.0),
         child: Text(
@@ -412,7 +438,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
           style: TextStyle(
             fontSize: 12,
             fontStyle: FontStyle.italic,
-            color: isDark ? Colors.white54 : Colors.grey[600],
+            color: c.textSecondary,
           ),
         ),
       );
@@ -429,11 +455,15 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     bool isSending,
     bool isDark,
   ) {
-    final bubbleColor = isMe
-        ? (isDark ? Colors.blueGrey[700] : Colors.blue[100])
-        : (isDark ? Colors.grey[800] : Colors.white);
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final timeColor = isDark ? Colors.white54 : Colors.grey[600];
+    final c = context.appColors;
+    final Color bubbleColor = isMe
+        ? (isDark ? c.accent.withOpacity(0.22) : c.accent.withOpacity(0.11))
+        : c.surface;
+    final Color bubbleBorder = isMe
+        ? c.accent.withOpacity(isDark ? 0.42 : 0.28)
+        : c.border;
+    final Color textColor = c.textPrimary;
+    final Color timeColor = c.textSecondary;
 
     final String rawText = (data['text'] ?? '').toString();
     final String fileName = (data['file_name'] ?? '').toString();
@@ -454,19 +484,13 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
         ),
         decoration: BoxDecoration(
           color: bubbleColor,
-          borderRadius: BorderRadius.circular(16).copyWith(
+          borderRadius: BorderRadius.circular(14).copyWith(
             bottomRight:
-                isMe ? const Radius.circular(4) : const Radius.circular(16),
+                isMe ? const Radius.circular(4) : const Radius.circular(14),
             bottomLeft:
-                !isMe ? const Radius.circular(4) : const Radius.circular(16),
+                !isMe ? const Radius.circular(4) : const Radius.circular(14),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          border: Border.all(color: bubbleBorder, width: 1),
         ),
         child: Column(
           crossAxisAlignment:
@@ -493,10 +517,8 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                             : Icons.check),
                     size: 14,
                     color: isSending
-                        ? Colors.grey
-                        : (data['is_read'] == true
-                            ? (isDark ? Colors.blue[300] : Colors.blue[600])
-                            : timeColor),
+                        ? c.textSecondary
+                        : (data['is_read'] == true ? c.accentText : timeColor),
                   ),
                 ],
               ],
@@ -510,13 +532,15 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   Widget _buildPendingPreview(bool isDark) {
     final att = _pendingAttachment;
     if (att == null) return const SizedBox.shrink();
+    final c = context.appColors;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8.0, left: 4.0, right: 4.0),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: isDark ? Colors.grey[850] : Colors.blueGrey[50],
+        color: c.surfaceSubtle,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
       ),
       child: Row(
         children: [
@@ -535,10 +559,10 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
               height: 48,
               width: 48,
               decoration: BoxDecoration(
-                color: Colors.deepOrange.withOpacity(0.15),
+                color: c.accent.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.description, color: Colors.deepOrange),
+              child: Icon(Icons.description_outlined, color: c.accentText),
             ),
           const SizedBox(width: 10),
           Expanded(
@@ -552,7 +576,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
-                    color: isDark ? Colors.white : Colors.black87,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -560,14 +584,14 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                   MediaService.formatFileSize(att.fileSize),
                   style: TextStyle(
                     fontSize: 11,
-                    color: isDark ? Colors.white60 : Colors.grey[600],
+                    color: c.textSecondary,
                   ),
                 ),
               ],
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.close, color: Colors.red),
+            icon: Icon(Icons.close, color: c.danger),
             onPressed: () => setState(() => _pendingAttachment = null),
           ),
         ],
@@ -577,20 +601,18 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = context.isDarkMode;
+    final c = context.appColors;
     final canSend = !_isSendingAction &&
         (_controller.text.trim().isNotEmpty || _pendingAttachment != null);
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'Чат с поддержкой',
-          style: TextStyle(fontWeight: FontWeight.bold),
+          style: AppTheme.displayStyle(fontSize: 19, color: c.textPrimary),
         ),
-        backgroundColor: isDark ? Colors.grey[900] : Colors.blueGrey[900],
-        foregroundColor: Colors.white,
-        elevation: 1,
       ),
       body: _initError != null
           ? Center(
@@ -599,12 +621,12 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                 child: Text(
                   _initError!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.red),
+                  style: TextStyle(color: c.danger),
                 ),
               ),
             )
           : _roomId == null
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(child: CircularProgressIndicator(color: c.accent))
               : Column(
                   children: [
                     Expanded(
@@ -617,15 +639,16 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                             .snapshots(),
                         builder: (context, snapshot) {
                           if (!snapshot.hasData) {
-                            return const Center(
-                                child: CircularProgressIndicator());
+                            return Center(
+                                child: CircularProgressIndicator(
+                                    color: c.accent));
                           }
                           final messages = snapshot.data!.docs;
                           if (messages.isEmpty) {
-                            return const Center(
+                            return Center(
                               child: Text(
                                 'Напишите нам — мы на связи!',
-                                style: TextStyle(color: Colors.grey),
+                                style: TextStyle(color: c.textSecondary),
                               ),
                             );
                           }
@@ -670,16 +693,14 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                                   if (showDate)
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        vertical: 16.0,
+                                        vertical: 14.0,
                                         horizontal: 16.0,
                                       ),
                                       child: Row(
                                         children: [
                                           Expanded(
                                             child: Divider(
-                                              color: isDark
-                                                  ? Colors.grey[700]
-                                                  : Colors.grey[300],
+                                              color: c.border,
                                               thickness: 1,
                                             ),
                                           ),
@@ -691,28 +712,24 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                                               vertical: 4,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: isDark
-                                                  ? Colors.grey[800]
-                                                  : Colors.grey[200],
+                                              color: c.surfaceSubtle,
                                               borderRadius:
                                                   BorderRadius.circular(12),
+                                              border:
+                                                  Border.all(color: c.border),
                                             ),
                                             child: Text(
                                               _getDateSeparatorText(dt),
                                               style: TextStyle(
-                                                color: isDark
-                                                    ? Colors.white70
-                                                    : Colors.blueGrey,
+                                                color: c.textSecondary,
                                                 fontSize: 12,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ),
                                           Expanded(
                                             child: Divider(
-                                              color: isDark
-                                                  ? Colors.grey[700]
-                                                  : Colors.grey[300],
+                                              color: c.border,
                                               thickness: 1,
                                             ),
                                           ),
@@ -734,95 +751,72 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                         },
                       ),
                     ),
-                    SafeArea(
-                      top: false,
-                      child: Container(
-                        padding: const EdgeInsets.all(8.0),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).cardColor,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, -5),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildPendingPreview(isDark),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.attach_file,
-                                    color: isDark
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
-                                  ),
-                                  tooltip: 'Прикрепить фото или документ',
-                                  onPressed: _showAttachmentPicker,
-                                ),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _controller,
-                                    style: TextStyle(
-                                      color: isDark
-                                          ? Colors.white
-                                          : Colors.black87,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border:
+                            Border(top: BorderSide(color: c.border, width: 1)),
+                      ),
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildPendingPreview(isDark),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.attach_file_rounded,
+                                      color: c.textSecondary,
                                     ),
-                                    decoration: InputDecoration(
-                                      hintText: _pendingAttachment != null
-                                          ? 'Подпись к файлу...'
-                                          : 'Сообщение...',
-                                      hintStyle: TextStyle(
-                                        color: isDark
-                                            ? Colors.white54
-                                            : Colors.grey,
-                                      ),
-                                      filled: true,
-                                      fillColor: isDark
-                                          ? Colors.grey[800]
-                                          : Colors.grey[100],
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 10,
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(24),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                    ),
-                                    maxLines: 3,
-                                    minLines: 1,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    onChanged: (_) => setState(() {}),
+                                    tooltip: 'Прикрепить фото или документ',
+                                    onPressed: _showAttachmentPicker,
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                CircleAvatar(
-                                  radius: 22,
-                                  backgroundColor: canSend
-                                      ? (isDark
-                                          ? Colors.blue[700]
-                                          : Colors.blue[600])
-                                      : Colors.grey,
-                                  child: IconButton(
-                                    icon: const Icon(
-                                      Icons.send,
-                                      color: Colors.white,
-                                      size: 20,
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _controller,
+                                      style: TextStyle(color: c.textPrimary),
+                                      decoration: InputDecoration(
+                                        hintText: _pendingAttachment != null
+                                            ? 'Подпись к файлу...'
+                                            : 'Сообщение...',
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 10,
+                                        ),
+                                      ),
+                                      maxLines: 3,
+                                      minLines: 1,
+                                      textCapitalization:
+                                          TextCapitalization.sentences,
+                                      onChanged: (_) => setState(() {}),
                                     ),
-                                    onPressed: canSend ? _sendMessage : null,
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
+                                  const SizedBox(width: 8),
+                                  CircleAvatar(
+                                    radius: 22,
+                                    backgroundColor:
+                                        canSend ? c.accent : c.border,
+                                    child: IconButton(
+                                      icon: Icon(
+                                        Icons.send_rounded,
+                                        color: canSend
+                                            ? Colors.white
+                                            : c.textSecondary,
+                                        size: 20,
+                                      ),
+                                      onPressed: canSend ? _sendMessage : null,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

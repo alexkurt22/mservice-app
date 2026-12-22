@@ -52,73 +52,81 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
 
   Map<String, dynamic> _getStatusStyle(
     String status,
-    bool isDark, {
+    AppColors c, {
     bool isFromStore = false,
   }) {
     if (isFromStore) {
       switch (status) {
         case 'new':
           return {
-            'color': isDark ? Colors.amber[300] : Colors.brown[600],
+            'color': c.warning,
             'icon': Icons.hourglass_top_rounded,
             'text': 'Ждёт подтверждения',
           };
         case 'in_progress':
           return {
-            'color': isDark ? Colors.blue[300] : Colors.blue[700],
+            'color': c.accentText,
             'icon': Icons.local_shipping_outlined,
             'text': 'В доставке',
           };
         case 'completed':
           return {
-            'color': isDark ? Colors.green[400] : Colors.green[700],
+            'color': c.success,
             'icon': Icons.check_circle,
             'text': 'Доставлен',
           };
         case 'canceled':
           return {
-            'color': isDark ? Colors.red[300] : Colors.red,
+            'color': c.danger,
             'icon': Icons.cancel,
             'text': 'Отменён',
           };
         default:
-          return {'color': Colors.grey, 'icon': Icons.help, 'text': 'Неизвестно'};
+          return {
+            'color': c.textSecondary,
+            'icon': Icons.help_outline_rounded,
+            'text': 'Неизвестно',
+          };
       }
     }
 
     switch (status) {
       case 'new':
         return {
-          'color': isDark ? Colors.blueGrey[300] : Colors.blueGrey,
-          'icon': Icons.inbox,
+          'color': c.textSecondary,
+          'icon': Icons.inbox_rounded,
           'text': 'Ожидает',
         };
       case 'awaiting_approval':
         return {
-          'color': Colors.orange,
-          'icon': Icons.error_outline,
-          'text': 'Ждет ответа',
+          'color': c.warning,
+          'icon': Icons.error_outline_rounded,
+          'text': 'Ждёт ответа',
         };
       case 'in_progress':
         return {
-          'color': isDark ? Colors.blue[300] : Colors.blue,
-          'icon': Icons.build,
+          'color': c.accentText,
+          'icon': Icons.build_rounded,
           'text': 'В работе',
         };
       case 'completed':
         return {
-          'color': isDark ? Colors.green[400] : Colors.green,
+          'color': c.success,
           'icon': Icons.check_circle,
           'text': 'Готово',
         };
       case 'canceled':
         return {
-          'color': isDark ? Colors.red[300] : Colors.red,
+          'color': c.danger,
           'icon': Icons.cancel,
-          'text': 'Отменен',
+          'text': 'Отменён',
         };
       default:
-        return {'color': Colors.grey, 'icon': Icons.help, 'text': 'Неизвестно'};
+        return {
+          'color': c.textSecondary,
+          'icon': Icons.help_outline_rounded,
+          'text': 'Неизвестно',
+        };
     }
   }
 
@@ -137,7 +145,6 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final c = context.appColors;
 
     return Scaffold(
@@ -213,43 +220,45 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                   return timeB.compareTo(timeA);
                 });
 
-                return ListView.builder(
-                  padding: const EdgeInsets.all(16.0),
-                  itemCount: docs.length,
-                  itemBuilder: (context, index) {
-                    final order = docs[index];
-                    final data = order.data() as Map<String, dynamic>;
-                    final status = data['status'] ?? '';
-                    final bool isFromStore = data['is_from_store'] == true;
-                    final bool isJustDelayed = data['is_just_delayed'] == true;
-                    final double debtAmount = getOrderDebt(data);
-                    final int bonusesUsed =
-                        ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
-                    final double totalPrice = parseOrderAmount(
-                      data['total_price'] ??
-                          data['subtotal'] ??
-                          data['price_num'] ??
-                          data['price'],
-                    );
-                    final String? firstThumbId =
-                        isFromStore ? _firstStoreItemDriveId(data) : null;
-                    final WarrantyInfo? completedWarranty =
-                        (status == 'completed' && !isJustDelayed)
-                            ? (isFromStore
-                                ? computeStoreOrderSummaryWarranty(data)
-                                : computeOrderWarranty(data))
-                            : null;
-                    final style = (status == 'completed' && isJustDelayed)
-                        ? {
-                            'color': Colors.orange,
-                            'icon': Icons.redo_rounded,
-                            'text': 'Перенесён'
-                          }
-                        : _getStatusStyle(
-                            status,
-                            isDark,
-                            isFromStore: isFromStore,
-                          );
+                return SafeArea(
+                  top: false,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    itemCount: docs.length,
+                    itemBuilder: (context, index) {
+                      final order = docs[index];
+                      final data = order.data() as Map<String, dynamic>;
+                      final status = data['status'] ?? '';
+                      final bool isFromStore = data['is_from_store'] == true;
+                      final bool isJustDelayed = data['is_just_delayed'] == true;
+                      final double debtAmount = getOrderDebt(data);
+                      final int bonusesUsed =
+                          ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
+                      final double totalPrice = parseOrderAmount(
+                        data['total_price'] ??
+                            data['subtotal'] ??
+                            data['price_num'] ??
+                            data['price'],
+                      );
+                      final String? firstThumbId =
+                          isFromStore ? _firstStoreItemDriveId(data) : null;
+                      final WarrantyInfo? completedWarranty =
+                          (status == 'completed' && !isJustDelayed)
+                              ? (isFromStore
+                                  ? computeStoreOrderSummaryWarranty(data)
+                                  : computeOrderWarranty(data))
+                              : null;
+                      final style = (status == 'completed' && isJustDelayed)
+                          ? {
+                              'color': c.warning,
+                              'icon': Icons.redo_rounded,
+                              'text': 'Перенесён'
+                            }
+                          : _getStatusStyle(
+                              status,
+                              c,
+                              isFromStore: isFromStore,
+                            );
 
                     return Card(
                       elevation: 0,
@@ -325,14 +334,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                               )
                                             : Container(
                                                 decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    colors: [
-                                                      Colors.amber[700]!,
-                                                      Colors.deepOrange[600]!,
-                                                    ],
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                  ),
+                                                  color: c.warning,
                                                 ),
                                                 child: const Icon(
                                                   Icons.local_mall_rounded,
@@ -347,10 +349,10 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                         child: Container(
                                           padding: const EdgeInsets.all(3),
                                           decoration: BoxDecoration(
-                                            color: Colors.amber[800],
+                                            color: c.warning,
                                             shape: BoxShape.circle,
                                             border: Border.all(
-                                              color: Theme.of(context).cardColor,
+                                              color: c.surface,
                                               width: 1.5,
                                             ),
                                           ),
@@ -368,7 +370,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                     padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
                                       color: (style['color'] as Color)
-                                          .withOpacity(0.1),
+                                          .withOpacity(0.12),
                                       shape: BoxShape.circle,
                                     ),
                                     child: Icon(style['icon'],
@@ -387,20 +389,17 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 7, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: Colors.amber[800]!
-                                                .withOpacity(0.16),
+                                            color: c.warning.withOpacity(0.15),
                                             borderRadius:
                                                 BorderRadius.circular(6),
                                           ),
                                           child: Text(
-                                            '🛒 МАГАЗИН',
-                                            style: TextStyle(
+                                            'МАГАЗИН',
+                                            style: AppTheme.displayStyle(
                                               fontSize: 10,
-                                              fontWeight: FontWeight.w900,
+                                              fontWeight: FontWeight.w800,
                                               letterSpacing: 0.5,
-                                              color: isDark
-                                                  ? Colors.amber[300]
-                                                  : Colors.brown[800],
+                                              color: c.warning,
                                             ),
                                           ),
                                         ),
@@ -412,12 +411,10 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                                 'Устройство'),
                                         maxLines: isFromStore ? 2 : 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
+                                        style: AppTheme.displayStyle(
+                                          fontWeight: FontWeight.w700,
                                           fontSize: 15,
-                                          color: isDark
-                                              ? Colors.white
-                                              : Colors.black87,
+                                          color: c.textPrimary,
                                         ),
                                       ),
                                       if (!isFromStore) ...[
@@ -427,9 +424,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            color: isDark
-                                                ? Colors.grey[400]
-                                                : Colors.grey[600],
+                                            color: c.textSecondary,
                                             fontSize: 13,
                                           ),
                                         ),
@@ -437,10 +432,10 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                         const SizedBox(height: 4),
                                         Text(
                                           'Бонусами: $bonusesUsed',
-                                          style: const TextStyle(
-                                            color: Colors.orange,
+                                          style: TextStyle(
+                                            color: c.warning,
                                             fontSize: 11,
-                                            fontWeight: FontWeight.bold,
+                                            fontWeight: FontWeight.w700,
                                           ),
                                         ),
                                       ],
@@ -469,9 +464,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                color: isDark
-                                                    ? Colors.teal[200]
-                                                    : Colors.teal[700],
+                                                color: c.success,
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w600,
                                               ),
@@ -493,11 +486,9 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                color: isDark
-                                                    ? Colors.orange[300]
-                                                    : Colors.orange[800],
+                                                color: c.warning,
                                                 fontSize: 12,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                           ),
@@ -560,17 +551,17 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                     if (debtAmount > 0)
                                       Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 2),
+                                            horizontal: 7, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: Colors.red[700],
+                                          color: c.danger,
                                           borderRadius:
                                               BorderRadius.circular(6),
                                         ),
                                         child: Text(
                                           'Долг: ${formatOrderAmount(debtAmount)} TMT',
-                                          style: const TextStyle(
+                                          style: AppTheme.displayStyle(
                                             color: Colors.white,
-                                            fontWeight: FontWeight.bold,
+                                            fontWeight: FontWeight.w700,
                                             fontSize: 11,
                                           ),
                                         ),
@@ -578,11 +569,10 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                     else if (!isJustDelayed && totalPrice > 0)
                                       Text(
                                         '${formatOrderAmount(totalPrice)} TMT',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          color: isDark
-                                              ? Colors.white
-                                              : Colors.black87,
+                                        style: AppTheme.displayStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 15,
+                                          color: c.textPrimary,
                                         ),
                                       ),
                                   ],
@@ -594,6 +584,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                       ),
                     );
                   },
+                  ),
                 );
               },
             ),
