@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -23,6 +24,7 @@ import 'utils/debt_helper.dart';
 import 'utils/loyalty_helper.dart';
 import 'utils/store_helper.dart';
 import 'widgets/brand_widgets.dart';
+import 'widgets/drive_media_widgets.dart';
 
 const String CURRENT_APP_VERSION = "1.0.0";
 
@@ -41,12 +43,15 @@ class _HomeScreenState extends State<HomeScreen> {
   StreamSubscription<DocumentSnapshot>? _userSubscription;
   Stream<QuerySnapshot>? _unreadOrdersStream;
   Stream<QuerySnapshot>? _notificationsStream;
+  late final Stream<QuerySnapshot> _newsFeedStream;
   int _maxDiscountPercentUI = 100;
   int _punchCycle = 5;
 
   @override
   void initState() {
     super.initState();
+    _newsFeedStream =
+        FirebaseFirestore.instance.collection('news_feed').snapshots();
     _loadUserData();
     _checkForUpdates();
     _fetchLoyaltyConfig();
@@ -1178,10 +1183,72 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Uint8List? _tryDecodeBase64Image(dynamic raw) {
+    if (raw == null) return null;
+    final str = raw.toString().trim();
+    if (str.isEmpty) return null;
+    try {
+      return base64Decode(str);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildNewsPostImage(Map<String, dynamic> data) {
+    final driveFileId =
+        (data['image_drive_id'] ?? data['drive_file_id'] ?? '')
+            .toString()
+            .trim();
+
+    if (driveFileId.isNotEmpty) {
+      return DriveImageWidget(
+        fileId: driveFileId,
+        width: double.infinity,
+        height: 190,
+        fit: BoxFit.cover,
+        thumbnail: false,
+        borderRadius: BorderRadius.zero,
+        enableFullScreenTap: true,
+      );
+    }
+
+    // Обратная совместимость со старыми постами на image_base64
+    final legacyBytes = _tryDecodeBase64Image(data['image_base64']);
+    if (legacyBytes != null && legacyBytes.isNotEmpty) {
+      return Image.memory(
+        legacyBytes,
+        width: double.infinity,
+        height: 190,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+
+    final imageUrl = (data['image_url'] ?? '').toString().trim();
+    if (imageUrl.isNotEmpty) {
+      return Image.network(
+        imageUrl,
+        width: double.infinity,
+        height: 190,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return const SizedBox(
+            height: 190,
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        },
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+
   Widget _buildNewsFeed() {
     final c = context.appColors;
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('news_feed').snapshots(),
+      stream: _newsFeedStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Padding(
@@ -1237,7 +1304,6 @@ class _HomeScreenState extends State<HomeScreen> {
               final type = (data['type'] ?? 'Новость').toString();
               final title = (data['title'] ?? 'Без заголовка').toString();
               final content = (data['content'] ?? '').toString();
-              final imageBase64 = data['image_base64'];
 
               final allowLikes = data['allow_likes'] ?? true;
               final allowComments = data['allow_comments'] ?? true;
@@ -1255,7 +1321,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       .contains(_phone);
 
               String dateStr = 'Недавно';
-              if (data['created_at'] != null) {
+              if (data['created_at'] is Timestamp) {
                 final dt = (data['created_at'] as Timestamp).toDate();
                 dateStr = DateFormat('dd.MM').format(dt);
               }
@@ -1297,15 +1363,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
-                    if (imageBase64 != null &&
-                        imageBase64.toString().isNotEmpty)
-                      Image.memory(
-                        base64Decode(imageBase64.toString()),
-                        width: double.infinity,
-                        height: 190,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                      ),
+                    _buildNewsPostImage(data),
                     Padding(
                       padding: const EdgeInsets.all(14.0),
                       child: Column(
