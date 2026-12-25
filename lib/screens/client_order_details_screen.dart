@@ -76,6 +76,11 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
         final orderSnap = await tx.get(widget.order.reference);
         if (!orderSnap.exists || orderSnap.data() == null) return;
         final cur = orderSnap.data() as Map<String, dynamic>;
+        final String curStatus = (cur['status'] ?? '').toString().trim();
+        if (curStatus != 'new') {
+          throw Exception(
+              'Заказ уже принят в работу и не может быть отменён.');
+        }
         final int bonusesUsed = ((cur['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
         final bool alreadyHandled = cur['bonuses_refunded'] == true ||
             cur['bonuses_transferred'] == true;
@@ -124,7 +129,9 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Ошибка отмены: $e'),
+            content: Text(
+              'Ошибка отмены: ${e.toString().replaceFirst('Exception: ', '')}',
+            ),
             backgroundColor: context.appColors.danger,
           ),
         );
@@ -753,7 +760,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               children: [
                 Text('Оплачено:', style: TextStyle(color: c.textSecondary)),
                 Text(
-                  '${formatOrderAmount(parseOrderAmount(data['paid_amount_num'] ?? data['paid_amount']))} TMT',
+                  '${formatOrderAmount(parseOrderAmount(data['paid_cash'] ?? data['paid_amount_num'] ?? data['paid_amount']))} TMT',
                   style: AppTheme.displayStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
@@ -1126,17 +1133,111 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           ),
                           onPressed: () async {
                             setState(() => _isLoading = true);
-                            await widget.order.reference.update({
-                              'status': 'canceled',
-                              'canceled_by': 'client',
-                              'has_unread_update': true,
-                            });
+                            int refundedAmount = 0;
+                            try {
+                              final db = FirebaseFirestore.instance;
+                              await db.runTransaction((tx) async {
+                                final orderSnap =
+                                    await tx.get(widget.order.reference);
+                                if (!orderSnap.exists ||
+                                    orderSnap.data() == null) {
+                                  return;
+                                }
+                                final cur =
+                                    orderSnap.data() as Map<String, dynamic>;
+                                final String curStatus =
+                                    (cur['status'] ?? '').toString().trim();
+                                if (curStatus != 'awaiting_approval') {
+                                  throw Exception(
+                                      'Статус заказа уже изменился.');
+                                }
 
-                            if (mounted) {
-                              setState(() => _isLoading = false);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                      content: Text('Заказ отменён')));
+                                final int bonusesUsed =
+                                    ((cur['bonuses_used'] ?? 0) as num?)
+                                            ?.toInt() ??
+                                        0;
+                                final bool alreadyHandled =
+                                    cur['bonuses_refunded'] == true ||
+                                        cur['bonuses_transferred'] == true;
+                                final String phone =
+                                    (cur['phone'] ?? '').toString().trim();
+
+                                DocumentReference? clientRef;
+                                int currentClientBonuses = 0;
+                                if (bonusesUsed > 0 &&
+                                    !alreadyHandled &&
+                                    phone.isNotEmpty) {
+                                  clientRef =
+                                      db.collection('clients').doc(phone);
+                                  final cSnap = await tx.get(clientRef);
+                                  final cData =
+                                      cSnap.data() as Map<String, dynamic>?;
+                                  currentClientBonuses =
+                                      ((cData?['bonus_points'] ?? 0) as num?)
+                                              ?.toInt() ??
+                                          0;
+                                }
+
+                                final Map<String, dynamic> cancelUpdates = {
+                                  'status': 'canceled',
+                                  'canceled_by': 'client',
+                                  'has_unread_update': true,
+                                  'has_debt': false,
+                                };
+
+                                if (clientRef != null &&
+                                    bonusesUsed > 0 &&
+                                    !alreadyHandled) {
+                                  cancelUpdates['bonuses_refunded'] = true;
+                                  refundedAmount = bonusesUsed;
+                                  tx.set(
+                                    clientRef,
+                                    {
+                                      'bonus_points':
+                                          currentClientBonuses + bonusesUsed
+                                    },
+                                    SetOptions(merge: true),
+                                  );
+                                  final histRef = clientRef
+                                      .collection('bonus_history')
+                                      .doc();
+                                  tx.set(histRef, {
+                                    'type': 'refund',
+                                    'amount': bonusesUsed,
+                                    'description':
+                                        'Возврат бонусов за отменённый заказ',
+                                    'created_at': FieldValue.serverTimestamp(),
+                                  });
+                                }
+
+                                tx.update(
+                                    widget.order.reference, cancelUpdates);
+                              });
+
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      refundedAmount > 0
+                                          ? 'Заказ отменён. Возвращено $refundedAmount бонусов.'
+                                          : 'Заказ отменён',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Ошибка отмены: ${e.toString().replaceFirst('Exception: ', '')}',
+                                    ),
+                                    backgroundColor: c.danger,
+                                  ),
+                                );
+                              }
+                            } finally {
+                              if (mounted) setState(() => _isLoading = false);
                             }
                           },
                           child: const Text(

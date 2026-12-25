@@ -15,13 +15,11 @@ dependencies:
   cloud_firestore: ^5.0.1
   shared_preferences: ^2.2.2
   url_launcher: ^6.2.6
-  share_plus: ^12.0.2
   firebase_messaging: ^15.2.10
   image_picker: ^1.1.2
   file_picker: ^8.0.0
   path_provider: ^2.1.2
   open_filex: ^4.7.0
-  permission_handler: ^11.3.1
   flutter_animate: ^4.5.2
 
 dev_dependencies:

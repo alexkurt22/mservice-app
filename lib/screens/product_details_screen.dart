@@ -216,7 +216,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         final fid = driveIds[idx];
                         final photoBox = ProductPhotoCardBox(
                           driveFileId: fid,
-                          isUsed: isUsed,
+                          isUsed: false,
                           thumbnail: false,
                           enableFullScreenTap: false,
                           borderRadius: BorderRadius.zero,

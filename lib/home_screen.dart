@@ -14,7 +14,6 @@ import 'screens/create_order_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/store_screen.dart';
-import 'screens/services_catalog_screen.dart';
 import 'screens/reviews_screen.dart';
 import 'screens/about_screen.dart';
 import 'screens/contacts_screen.dart';
@@ -249,8 +248,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _forceLogout(String message) async {
+    storeCart.clear();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    await prefs.remove('phone');
+    await prefs.remove('client_name');
+    await prefs.remove('user_phone');
+    await prefs.remove('user_name');
     _userSubscription?.cancel();
     if (!mounted) return;
     final c = context.appColors;
@@ -1526,17 +1529,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            _buildDrawerTile(
-              icon: Icons.list_alt_rounded,
-              title: 'Прайс-лист услуг',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  buildAppPageRoute(const ServicesCatalogScreen()),
-                );
-              },
-            ),
             _buildDrawerTile(
               icon: Icons.star_outline_rounded,
               title: 'Отзывы',

@@ -925,12 +925,11 @@ class _StoreScreenState extends State<StoreScreen> {
                                 : AnimatedBuilder(
                                     animation: storeCart,
                                     builder: (_, __) {
-                                      final double sysBottom =
-                                          MediaQuery.of(context).padding.bottom;
                                       final double bottomSpace =
-                                          (storeCart.isEmpty ? 28 : 96) +
-                                              sysBottom;
-                                      return CustomScrollView(
+                                          storeCart.isEmpty ? 28 : 96;
+                                      return SafeArea(
+                                        top: false,
+                                        child: CustomScrollView(
                                         slivers: [
                                           if (selectedCatTitle.isNotEmpty)
                                             SliverToBoxAdapter(
@@ -1051,6 +1050,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                             ),
                                           ),
                                         ],
+                                      ),
                                       );
                                     },
                                   ),

@@ -16,16 +16,40 @@ class ReviewsScreen extends StatelessWidget {
         title: const Text('Отзывы клиентов'),
       ),
       body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('reviews')
-            .where('is_approved', isEqualTo: true)
-            .orderBy('created_at', descending: true)
-            .snapshots(),
+        stream: FirebaseFirestore.instance.collection('reviews').snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Не удалось загрузить отзывы',
+                  style: TextStyle(color: c.textSecondary, fontSize: 15),
+                ),
+              ),
+            );
+          }
+
+          final docs = (snapshot.data?.docs ?? []).where((doc) {
+            final data = doc.data() as Map<String, dynamic>? ?? {};
+            return data['is_approved'] == true;
+          }).toList()
+            ..sort((a, b) {
+              final aData = a.data() as Map<String, dynamic>? ?? {};
+              final bData = b.data() as Map<String, dynamic>? ?? {};
+              final aTs = aData['created_at'] is Timestamp
+                  ? (aData['created_at'] as Timestamp).millisecondsSinceEpoch
+                  : 0;
+              final bTs = bData['created_at'] is Timestamp
+                  ? (bData['created_at'] as Timestamp).millisecondsSinceEpoch
+                  : 0;
+              return bTs.compareTo(aTs);
+            });
+
+          if (docs.isEmpty) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -52,7 +76,6 @@ class ReviewsScreen extends StatelessWidget {
             );
           }
 
-          final docs = snapshot.data!.docs;
           return SafeArea(
             top: false,
             child: ListView.builder(

@@ -11,6 +11,7 @@ import '../main.dart';
 import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
 import '../utils/loyalty_helper.dart';
+import '../utils/store_helper.dart';
 import '../widgets/brand_widgets.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -71,8 +72,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (confirm != true) return;
 
+    storeCart.clear();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    await prefs.remove('phone');
+    await prefs.remove('client_name');
+    await prefs.remove('user_phone');
+    await prefs.remove('user_name');
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
       context,

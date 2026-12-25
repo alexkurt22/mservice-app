@@ -19,14 +19,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   final _problemController = TextEditingController();
   final _addressController = TextEditingController();
 
-  // --- ТИПЫ ТЕХНИКИ ---
-  final List<Map<String, dynamic>> _deviceTypes = [
-    {'name': 'Компьютеры / ИТ', 'icon': Icons.computer},
-    {'name': 'Автосервис', 'icon': Icons.directions_car},
-    {'name': 'Мебель / Сварка', 'icon': Icons.handyman},
-    {'name': 'Другое', 'icon': Icons.category},
-  ];
-  String _selectedDeviceType = 'Компьютеры / ИТ';
+  static const String _defaultCategory = 'Компьютерная техника';
+
+  // --- КАТЕГОРИИ ЗАЯВОК (из settings/categories_v2, по умолчанию 1 базовая) ---
+  List<String> _categories = [_defaultCategory];
+  Map<String, List<String>> _subCategoriesByDir = {};
+  String _selectedCategory = _defaultCategory;
+  String? _selectedSubCategory;
 
   // --- СПОСОБ ОПЛАТЫ ---
   String _selectedPaymentMethod = 'Наличные';
@@ -50,6 +49,65 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   void initState() {
     super.initState();
     _loadSavedAddress();
+    _loadCategories();
+  }
+
+  IconData _iconForCategory(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('комп') ||
+        lower.contains('пк') ||
+        lower.contains('ит') ||
+        lower.contains('ноут') ||
+        lower.contains('принт')) {
+      return Icons.computer_outlined;
+    }
+    if (lower.contains('авто') || lower.contains('маш')) {
+      return Icons.directions_car_outlined;
+    }
+    if (lower.contains('свар') || lower.contains('мебел')) {
+      return Icons.handyman_outlined;
+    }
+    if (lower.contains('смарт') || lower.contains('телеф')) {
+      return Icons.phone_android_outlined;
+    }
+    return Icons.category_outlined;
+  }
+
+  Future<void> _loadCategories() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('settings')
+          .doc('categories_v2')
+          .get();
+      if (!doc.exists || doc.data() == null) return;
+
+      final raw = doc.data()!;
+      final Map<String, List<String>> parsed = {};
+      raw.forEach((key, value) {
+        final cleanKey = key.trim();
+        if (cleanKey.isNotEmpty && value is List) {
+          final subs = value
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+            ..sort();
+          parsed[cleanKey] = subs;
+        }
+      });
+
+      if (parsed.isEmpty || !mounted) return;
+      final dirs = parsed.keys.toList()..sort();
+      setState(() {
+        _categories = dirs;
+        _subCategoriesByDir = parsed;
+        if (!_categories.contains(_selectedCategory)) {
+          _selectedCategory = _categories.first;
+          _selectedSubCategory = null;
+        }
+      });
+    } catch (_) {
+      // При ошибке сети остаётся 1 базовая категория по умолчанию
+    }
   }
 
   Future<void> _loadSavedAddress() async {
@@ -196,16 +254,20 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final clientName =
           prefs.getString('client_name') ?? 'Неизвестный пользователь';
       final address = _addressController.text.trim();
+      final String effectiveDeviceType =
+          (_selectedSubCategory != null && _selectedSubCategory!.isNotEmpty)
+              ? '$_selectedCategory • $_selectedSubCategory'
+              : _selectedCategory;
       final problemText = _problemController.text.trim().isNotEmpty
           ? _problemController.text.trim()
-          : 'Фото поломки ($_selectedDeviceType)';
+          : 'Фото поломки ($effectiveDeviceType)';
 
       final Map<String, dynamic> orderData = {
         'client_name': clientName,
         'phone': phone,
         if (address.isNotEmpty) 'address': address,
-        'category': 'Вызов мастера',
-        'device_type': _selectedDeviceType,
+        'category': _selectedCategory,
+        'device_type': effectiveDeviceType,
         'problem': problemText,
         'payment_method': _selectedPaymentMethod,
         'status': 'new',
@@ -368,7 +430,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // --- БЛОК 1: НАПРАВЛЕНИЯ ---
+              // --- БЛОК 1: КАТЕГОРИИ ---
               Text(
                 'КАТЕГОРИЯ',
                 style: AppTheme.displayStyle(
@@ -383,17 +445,22 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               height: 102,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
-                itemCount: _deviceTypes.length,
+                itemCount: _categories.length,
                 itemBuilder: (context, index) {
-                  final device = _deviceTypes[index];
-                  final isSelected = _selectedDeviceType == device['name'];
+                  final catName = _categories[index];
+                  final isSelected = _selectedCategory == catName;
 
                   return GestureDetector(
-                    onTap: () =>
-                        setState(() => _selectedDeviceType = device['name']),
+                    onTap: () => setState(() {
+                      if (_selectedCategory != catName) {
+                        _selectedCategory = catName;
+                        _selectedSubCategory = null;
+                      }
+                    }),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
-                      width: 102,
+                      constraints: const BoxConstraints(minWidth: 112),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       margin: const EdgeInsets.only(right: 10),
                       decoration: BoxDecoration(
                         color: isSelected
@@ -409,16 +476,18 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
-                            device['icon'],
+                            _iconForCategory(catName),
                             size: 30,
                             color: isSelected ? c.accentText : c.textSecondary,
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            device['name'],
+                            catName,
                             textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 11.5,
                               fontWeight: isSelected
                                   ? FontWeight.w600
                                   : FontWeight.w500,
@@ -432,6 +501,42 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                 },
               ),
             ),
+            if ((_subCategoriesByDir[_selectedCategory] ?? const [])
+                .isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: (_subCategoriesByDir[_selectedCategory] ?? const [])
+                    .map((sub) {
+                  final isSubSelected = _selectedSubCategory == sub;
+                  return ChoiceChip(
+                    label: Text(sub),
+                    selected: isSubSelected,
+                    showCheckmark: false,
+                    onSelected: (selected) {
+                      setState(() {
+                        _selectedSubCategory = selected ? sub : null;
+                      });
+                    },
+                    selectedColor: c.accent,
+                    backgroundColor: c.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(
+                        color: isSubSelected ? c.accent : c.border,
+                      ),
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      color: isSubSelected ? Colors.white : c.textPrimary,
+                      fontWeight:
+                          isSubSelected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
 
             // --- БЛОК 2: ОПИСАНИЕ ПРОБЛЕМЫ И ФОТО ---
             const SizedBox(height: 22),
