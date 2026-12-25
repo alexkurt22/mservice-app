@@ -22,6 +22,17 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
   int? _selectedOption;
   bool _isLoading = false;
 
+  String _formatOrderNumberLabel(Map<String, dynamic> data) {
+    final docNum = (data['doc_number'] ?? '').toString().trim();
+    if (docNum.isNotEmpty) return docNum;
+    final cleanId = widget.order.id.trim();
+    if (cleanId.isEmpty) return '#—';
+    final shortId = cleanId.length > 6
+        ? cleanId.substring(0, 6).toUpperCase()
+        : cleanId.toUpperCase();
+    return '#$shortId';
+  }
+
   String _formatDate(DateTime date) {
     final d = date.day.toString().padLeft(2, '0');
     final m = date.month.toString().padLeft(2, '0');
@@ -853,6 +864,57 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Builder(
+                          builder: (_) {
+                            final bool hasDocNum = (data['doc_number'] ?? '')
+                                .toString()
+                                .trim()
+                                .isNotEmpty;
+                            final String numLabel =
+                                _formatOrderNumberLabel(data);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: hasDocNum
+                                      ? c.accent.withOpacity(0.12)
+                                      : c.surfaceSubtle,
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                    color: hasDocNum
+                                        ? c.accent.withOpacity(0.4)
+                                        : c.border,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.confirmation_number_outlined,
+                                      size: 14,
+                                      color: hasDocNum
+                                          ? c.accentText
+                                          : c.textSecondary,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'Заказ $numLabel',
+                                      style: AppTheme.displayStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: hasDocNum
+                                            ? c.accentText
+                                            : c.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                         Row(
                           children: [
                             Icon(

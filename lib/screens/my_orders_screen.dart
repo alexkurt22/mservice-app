@@ -130,6 +130,48 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
     }
   }
 
+  String _formatOrderNumberLabel(String orderId, Map<String, dynamic> data) {
+    final docNum = (data['doc_number'] ?? '').toString().trim();
+    if (docNum.isNotEmpty) return docNum;
+    final cleanId = orderId.trim();
+    if (cleanId.isEmpty) return '#—';
+    final shortId = cleanId.length > 6
+        ? cleanId.substring(0, 6).toUpperCase()
+        : cleanId.toUpperCase();
+    return '#$shortId';
+  }
+
+  Widget _buildDocNumberBadge(
+    String orderId,
+    Map<String, dynamic> data,
+    AppColors c,
+  ) {
+    final bool hasDocNum =
+        (data['doc_number'] ?? '').toString().trim().isNotEmpty;
+    final String label = _formatOrderNumberLabel(orderId, data);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: hasDocNum ? c.accent.withOpacity(0.12) : c.surfaceSubtle,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: hasDocNum ? c.accent.withOpacity(0.38) : c.border,
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        softWrap: false,
+        style: AppTheme.displayStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+          color: hasDocNum ? c.accentText : c.textSecondary,
+        ),
+      ),
+    );
+  }
+
   String? _firstStoreItemDriveId(Map<String, dynamic> data) {
     final items = data['store_items'];
     if (items is List) {
@@ -382,27 +424,42 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      if (isFromStore)
-                                        Container(
-                                          margin:
-                                              const EdgeInsets.only(bottom: 4),
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 7, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: c.warning.withOpacity(0.15),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            'МАГАЗИН',
-                                            style: AppTheme.displayStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.5,
-                                              color: c.warning,
-                                            ),
-                                          ),
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 4),
+                                        child: Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            _buildDocNumberBadge(
+                                                order.id, data, c),
+                                            if (isFromStore)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: c.warning
+                                                      .withOpacity(0.15),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  'МАГАЗИН',
+                                                  style: AppTheme.displayStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    letterSpacing: 0.5,
+                                                    color: c.warning,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
+                                      ),
                                       Text(
                                         isFromStore
                                             ? (data['problem'] ??

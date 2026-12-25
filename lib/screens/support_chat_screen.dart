@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/media_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/loyalty_helper.dart';
 import '../widgets/drive_media_widgets.dart';
 
 class _ClientPendingAttachment {
@@ -55,43 +56,58 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   Future<void> _initChat() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final phone = prefs.getString('phone');
-      if (phone == null || phone.isEmpty) {
+      final rawPhone = (prefs.getString('phone') ?? '').trim();
+      if (rawPhone.isEmpty) {
         if (mounted) {
-          setState(() => _initError = 'Не удалось определить номер телефона. Выполните вход заново.');
+          setState(() => _initError =
+              'Не удалось определить номер телефона. Выполните вход заново.');
         }
         return;
       }
 
+      final phone = normalizeTmPhone(rawPhone) ?? rawPhone;
       if (mounted) setState(() => _myPhone = phone);
 
-      final query = await FirebaseFirestore.instance
-          .collection('chat_rooms')
-          .where('type', isEqualTo: 'private')
+      final rooms = FirebaseFirestore.instance.collection('chat_rooms');
+      final List<String> parts = ['admin', phone]..sort();
+      final String canonicalRoomId = 'private_${parts[0]}_${parts[1]}';
+      final canonicalRef = rooms.doc(canonicalRoomId);
+
+      // 1. Сначала проверяем единый канонический roomId (идентичен CRM chat_helper.dart)
+      final canonicalDoc = await canonicalRef.get();
+      if (canonicalDoc.exists) {
+        if (mounted) setState(() => _roomId = canonicalRoomId);
+        return;
+      }
+
+      // 2. Fallback для старых комнат: однопольный запрос без составного индекса
+      final query = await rooms
           .where('participants', arrayContains: phone)
-          .limit(1)
           .get();
 
-      if (query.docs.isNotEmpty) {
-        if (mounted) setState(() => _roomId = query.docs.first.id);
-      } else {
-        final List<String> parts = ['admin', phone]..sort();
-        final newRoomId = 'private_${parts[0]}_${parts[1]}';
+      for (final doc in query.docs) {
+        final d = doc.data();
+        if (d['type'] == 'private') {
+          if (mounted) setState(() => _roomId = doc.id);
+          return;
+        }
+      }
 
-        await FirebaseFirestore.instance
-            .collection('chat_rooms')
-            .doc(newRoomId)
-            .set({
+      // 3. Создаём единую каноническую комнату с merge: true (защита от дублей)
+      await canonicalRef.set(
+        {
           'type': 'private',
+          'client_phone': phone,
           'participants': parts,
           'created_at': FieldValue.serverTimestamp(),
           'last_message': 'Чат начат',
           'last_message_time': FieldValue.serverTimestamp(),
           'unread_count': 0,
           'last_sender': phone,
-        });
-        if (mounted) setState(() => _roomId = newRoomId);
-      }
+        },
+        SetOptions(merge: true),
+      );
+      if (mounted) setState(() => _roomId = canonicalRoomId);
     } catch (e) {
       if (mounted) setState(() => _initError = 'Ошибка подключения к чату: $e');
     }

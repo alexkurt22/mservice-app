@@ -30,6 +30,134 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   
+  // --- РЕДАКТИРОВАНИЕ ФИО / НИКНЕЙМА ---
+  Future<void> _showEditNameDialog(String currentName) async {
+    final c = context.appColors;
+    final initial = currentName == 'Клиент' ? '' : currentName;
+    final nameController = TextEditingController(text: initial);
+    String? errorText;
+    bool isSaving = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setStateDialog) {
+          return AlertDialog(
+            title: Text(
+              'Отображаемое имя',
+              style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Укажите ФИО или никнейм — оно будет отображаться в профиле, комментариях и новых заявках.',
+                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  maxLength: 50,
+                  textCapitalization: TextCapitalization.words,
+                  style: TextStyle(color: c.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'ФИО или никнейм',
+                    hintText: 'Например, Марат или Marat_TM',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                    errorText: errorText,
+                  ),
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setStateDialog(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final trimmed = nameController.text
+                            .trim()
+                            .replaceAll(RegExp(r'\s+'), ' ');
+                        if (trimmed.isEmpty) {
+                          setStateDialog(
+                              () => errorText = 'Имя не может быть пустым');
+                          return;
+                        }
+                        if (trimmed.length < 2) {
+                          setStateDialog(
+                              () => errorText = 'Минимум 2 символа');
+                          return;
+                        }
+                        if (trimmed.length > 50) {
+                          setStateDialog(
+                              () => errorText = 'Максимум 50 символов');
+                          return;
+                        }
+
+                        setStateDialog(() => isSaving = true);
+                        try {
+                          final docId = normalizeTmPhone(widget.phone) ??
+                              widget.phone.trim();
+                          await FirebaseFirestore.instance
+                              .collection('clients')
+                              .doc(docId)
+                              .set(
+                            {
+                              'name': trimmed,
+                              'updated_at': FieldValue.serverTimestamp(),
+                            },
+                            SetOptions(merge: true),
+                          );
+                          final prefs = await SharedPreferences.getInstance();
+                          await prefs.setString('client_name', trimmed);
+                          await prefs.setString('user_name', trimmed);
+
+                          if (mounted) {
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: const Text('Имя успешно обновлено!'),
+                                backgroundColor: c.success,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setStateDialog(() {
+                            isSaving = false;
+                            errorText = 'Не удалось сохранить: $e';
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Сохранить'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 300), nameController.dispose);
+  }
+
   // --- ЛОГИКА ВЫХОДА С ПОДТВЕРЖДЕНИЕМ ---
   Future<void> _logout() async {
     final c = context.appColors;
@@ -729,58 +857,74 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ШАПКА АККАУНТА: Имя и телефон
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: c.surface,
+              // ШАПКА АККАУНТА: Имя (с редактированием) и телефон
+              Material(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  border: Border.all(color: c.border, width: 1),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: c.accent.withOpacity(0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        avatarLetter,
-                        style: AppTheme.displayStyle(
-                          fontSize: 20,
-                          color: c.accentText,
-                        ),
-                      ),
+                  onTap: () => _showEditNameDialog(clientName),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      border: Border.all(color: c.border, width: 1),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            clientName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: c.accent.withOpacity(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            avatarLetter,
                             style: AppTheme.displayStyle(
-                              fontSize: 16.5,
-                              color: c.textPrimary,
+                              fontSize: 20,
+                              color: c.accentText,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.phone,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: c.textSecondary,
-                            ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                clientName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.displayStyle(
+                                  fontSize: 16.5,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                widget.phone,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        IconButton(
+                          tooltip: 'Изменить имя',
+                          onPressed: () => _showEditNameDialog(clientName),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            color: c.accentText,
+                            size: 20,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),

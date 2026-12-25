@@ -235,13 +235,25 @@ class _HomeScreenState extends State<HomeScreen> {
         .collection('clients')
         .doc(_phone)
         .snapshots()
-        .listen((snapshot) {
+        .listen((snapshot) async {
       if (!snapshot.exists) {
         _forceLogout('Ваш аккаунт был удален.');
       } else {
         final data = snapshot.data() as Map<String, dynamic>;
         if (data['is_approved'] == false) {
           _forceLogout('Ваш доступ приостановлен.');
+          return;
+        }
+        final freshName = (data['name'] ?? '').toString().trim();
+        if (freshName.isNotEmpty && freshName != _clientName) {
+          if (mounted) {
+            setState(() => _clientName = freshName);
+          }
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString('client_name', freshName);
+            await prefs.setString('user_name', freshName);
+          } catch (_) {}
         }
       }
     });
@@ -526,7 +538,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       onPressed: () async {
                         setStateDialog(() => isSubmitting = true);
 
-                        String clientName = data['client_name'] ?? 'Клиент';
+                        final String preferredName =
+                            (_clientName ?? '').trim().isNotEmpty
+                                ? _clientName!.trim()
+                                : (data['client_name'] ?? 'Клиент')
+                                    .toString()
+                                    .trim();
+                        String clientName = preferredName.isNotEmpty
+                            ? preferredName
+                            : 'Клиент';
                         if (isAnonymous) {
                           clientName = clientName.length > 2
                               ? '${clientName.substring(0, 1)}***'
