@@ -14,18 +14,13 @@ class ProductAvailability {
   static const String outOfStock = 'out_of_stock';
 
   static String normalize(Map<String, dynamic> data) {
-    if (data['is_active'] == false) {
-      return outOfStock;
-    }
     final raw = (data['availability'] ?? '').toString().trim();
     if (raw == inStock || raw == onOrder || raw == outOfStock) {
       return raw;
     }
-    final stockVal = data['stock'];
-    final int stock = stockVal is num
-        ? stockVal.toInt()
-        : (int.tryParse(stockVal?.toString() ?? '') ?? 1);
-    return stock > 0 ? inStock : outOfStock;
+    // Единственный источник правды — ручное поле availability.
+    // Для старых товаров без поля availability не блокируем из-за stock == 0 или is_active: false.
+    return inStock;
   }
 
   static String label(String status) {
@@ -240,7 +235,6 @@ class StoreCartController extends ChangeNotifier {
   }
 
   void addProduct(String productId, Map<String, dynamic> data) {
-    if (data['is_active'] == false) return;
     final availability = ProductAvailability.normalize(data);
     if (availability == ProductAvailability.outOfStock) return;
 

@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 
@@ -19,6 +18,8 @@ import 'screens/reviews_screen.dart';
 import 'screens/about_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/faq_screen.dart';
+import 'screens/support_chat_screen.dart';
+import 'services/push_navigation_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/debt_helper.dart';
 import 'utils/loyalty_helper.dart';
@@ -41,9 +42,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _clientName;
   bool _isLoading = true;
   StreamSubscription<DocumentSnapshot>? _userSubscription;
+  StreamSubscription<QuerySnapshot>? _chatRoomsSub;
   Stream<QuerySnapshot>? _unreadOrdersStream;
   Stream<QuerySnapshot>? _notificationsStream;
   late final Stream<QuerySnapshot> _newsFeedStream;
+  int _unreadChatCount = 0;
   int _maxDiscountPercentUI = 100;
 
   @override
@@ -59,6 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _userSubscription?.cancel();
+    _chatRoomsSub?.cancel();
     super.dispose();
   }
 
@@ -177,12 +181,37 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     if (_phone != null) {
+      _startUnreadChatListener(_phone!);
       _setupPushNotifications();
       _listenToBanHammer();
       _checkAndInitClientDoc();
       _updateLastSeen();
       _claimPendingBonusesOnStart();
     }
+  }
+
+  void _startUnreadChatListener(String phone) {
+    _chatRoomsSub?.cancel();
+    final myNorm = normalizeTmPhone(phone) ?? phone.trim();
+    _chatRoomsSub = FirebaseFirestore.instance
+        .collection('chat_rooms')
+        .where('participants', arrayContains: phone)
+        .snapshots()
+        .listen((snap) {
+      int unread = 0;
+      for (final doc in snap.docs) {
+        final d = doc.data();
+        final cnt = ((d['unread_count'] ?? 0) as num).toInt();
+        final rawSender = (d['last_sender'] ?? '').toString().trim();
+        final senderNorm = normalizeTmPhone(rawSender) ?? rawSender;
+        if (cnt > 0 && senderNorm != myNorm) {
+          unread += cnt;
+        }
+      }
+      if (mounted && unread != _unreadChatCount) {
+        setState(() => _unreadChatCount = unread);
+      }
+    }, onError: (_) {});
   }
 
   Future<void> _claimPendingBonusesOnStart() async {
@@ -264,12 +293,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _forceLogout(String message) async {
     storeCart.clear();
+    await ClientPushNavigationService.instance.clearSession();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('phone');
     await prefs.remove('client_name');
     await prefs.remove('user_phone');
     await prefs.remove('user_name');
     _userSubscription?.cancel();
+    _chatRoomsSub?.cancel();
     if (!mounted) return;
     final c = context.appColors;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -279,31 +310,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _setupPushNotifications() async {
-    final messaging = FirebaseMessaging.instance;
-    await messaging.requestPermission();
-    final token = await messaging.getToken();
-    if (token != null && _phone != null) {
-      await FirebaseFirestore.instance
-          .collection('clients')
-          .doc(_phone)
-          .set({'fcm_token': token}, SetOptions(merge: true));
-    }
-    await messaging.subscribeToTopic('all_users');
-
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      HapticFeedback.heavyImpact();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              message.notification?.title ?? 'Новое уведомление!',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    });
+    if (_phone == null || _phone!.isEmpty) return;
+    await ClientPushNavigationService.instance.syncClientFcmToken(_phone!);
   }
 
   void _showCreateActionSheet() {
@@ -1733,6 +1741,35 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: AppTheme.displayStyle(fontSize: 19, color: c.textPrimary),
               ),
         actions: [
+          IconButton(
+            tooltip: 'Чат с поддержкой',
+            icon: Badge(
+              isLabelVisible: _unreadChatCount > 0,
+              backgroundColor: c.danger,
+              textColor: Colors.white,
+              label: Text(
+                _unreadChatCount > 99 ? '99+' : '$_unreadChatCount',
+                style: AppTheme.displayStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              child: Icon(
+                _unreadChatCount > 0
+                    ? Icons.chat_bubble_rounded
+                    : Icons.chat_bubble_outline_rounded,
+                color: c.textPrimary,
+                size: 22,
+              ),
+            ),
+            onPressed: () {
+              Navigator.push(
+                context,
+                buildAppPageRoute(const SupportChatScreen()),
+              );
+            },
+          ),
           StreamBuilder<QuerySnapshot>(
             stream: _notificationsStream,
             builder: (context, notifSnap) {
@@ -1889,13 +1926,16 @@ class _HomeScreenState extends State<HomeScreen> {
             // Плавный вырез под центральную кнопку «+»
             const SizedBox(width: 72),
 
-            // 3. Профиль (с красной точкой при непрочитанном обновлении заказа)
+            // 3. Профиль (с красным бейджем/точкой при непрочитанном чате поддержки или обновлении заказа)
             Expanded(
               child: StreamBuilder<QuerySnapshot>(
                 stream: _unreadOrdersStream,
                 builder: (context, unreadSnap) {
                   final bool hasUnreadOrder =
                       unreadSnap.hasData && unreadSnap.data!.docs.isNotEmpty;
+                  final bool hasUnreadChat = _unreadChatCount > 0;
+                  final bool showProfileAlert =
+                      hasUnreadChat || hasUnreadOrder;
                   return InkWell(
                     onTap: () => setState(() => _currentIndex = 1),
                     child: Column(
@@ -1912,22 +1952,54 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ? c.accentText
                                   : c.textSecondary,
                             ),
-                            if (hasUnreadOrder)
+                            if (showProfileAlert)
                               Positioned(
-                                top: -2,
-                                right: -3,
-                                child: Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: c.danger,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: c.surface,
-                                      width: 1.2,
-                                    ),
-                                  ),
-                                ),
+                                top: hasUnreadChat ? -4 : -2,
+                                right: hasUnreadChat ? -7 : -3,
+                                child: hasUnreadChat
+                                    ? Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1,
+                                        ),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 15,
+                                          minHeight: 15,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.danger,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: c.surface,
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          _unreadChatCount > 99
+                                              ? '99+'
+                                              : '$_unreadChatCount',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.0,
+                                          ),
+                                        ),
+                                      )
+                                    : Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: c.danger,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: c.surface,
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                      ),
                               ),
                           ],
                         ),

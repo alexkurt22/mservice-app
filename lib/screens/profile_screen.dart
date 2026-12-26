@@ -8,6 +8,7 @@ import 'bonus_history_screen.dart';
 import 'support_chat_screen.dart';
 import '../login_screen.dart';
 import '../main.dart';
+import '../services/push_navigation_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
 import '../utils/loyalty_helper.dart';
@@ -326,6 +327,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (confirm != true) return;
 
     storeCart.clear();
+    await ClientPushNavigationService.instance.clearSession();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('phone');
     await prefs.remove('client_name');

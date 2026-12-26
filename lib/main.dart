@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'login_screen.dart';
 import 'home_screen.dart';
+import 'services/push_navigation_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/brand_config.dart';
 
@@ -30,10 +31,21 @@ void main() async {
   runApp(MyApp(initialScreen: initialScreen));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   final Widget initialScreen;
 
   const MyApp({super.key, required this.initialScreen});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  @override
+  void initState() {
+    super.initState();
+    ClientPushNavigationService.instance.initRouting();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,11 +53,12 @@ class MyApp extends StatelessWidget {
       valueListenable: themeNotifier,
       builder: (_, currentMode, __) {
         return MaterialApp(
+          navigatorKey: clientNavigatorKey,
           title: BrandConfig.name,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: currentMode,
-          home: initialScreen,
+          home: widget.initialScreen,
           debugShowCheckedModeBanner: false,
         );
       },

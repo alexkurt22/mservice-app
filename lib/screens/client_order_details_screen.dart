@@ -7,7 +7,7 @@ import '../utils/warranty_helper.dart';
 import '../widgets/drive_media_widgets.dart';
 
 class ClientOrderDetailsScreen extends StatefulWidget {
-  final QueryDocumentSnapshot order;
+  final DocumentSnapshot order;
   final Map<String, dynamic> data;
 
   const ClientOrderDetailsScreen(

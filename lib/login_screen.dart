@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'home_screen.dart';
 import 'main.dart';
+import 'services/push_navigation_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/brand_config.dart';
 import 'utils/loyalty_helper.dart';
@@ -159,6 +161,9 @@ class _LoginScreenState extends State<LoginScreen> {
               await prefs.setString('phone', fullPhone);
               await prefs.setString(
                   'client_name', (data['name'] ?? 'Клиент').toString());
+              unawaited(
+                ClientPushNavigationService.instance.syncClientFcmToken(fullPhone),
+              );
 
               await _capturePendingBonuses(fullPhone);
 
@@ -456,6 +461,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             await prefs.setString('phone', _currentCheckingPhone!);
                             await prefs.setString(
                                 'client_name', (data['name'] ?? 'Клиент').toString());
+                            unawaited(
+                              ClientPushNavigationService.instance
+                                  .syncClientFcmToken(_currentCheckingPhone!),
+                            );
 
                             final claimed = await _capturePendingBonuses(
                                 _currentCheckingPhone!);

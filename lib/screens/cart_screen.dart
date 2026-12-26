@@ -239,12 +239,10 @@ class _CartScreenState extends State<CartScreen> {
           productSnaps[item.productId] = await tx.get(pRef);
         }
 
-        // 2. Валидация каждого товара по свежим данным БД (существование, активность, цена, остаток stock)
+        // 2. Валидация каждого товара по свежим данным БД (существование, ручной статус availability, цена)
         double freshSubtotal = 0.0;
         final List<Map<String, dynamic>> freshOrderItems = [];
         final List<String> freshProblemParts = [];
-        final Map<DocumentReference<Map<String, dynamic>>, Map<String, dynamic>>
-            productUpdates = {};
 
         for (final item in cartItems) {
           final pSnap = productSnaps[item.productId];
@@ -259,16 +257,10 @@ class _CartScreenState extends State<CartScreen> {
           final String displayName =
               freshName.isNotEmpty ? freshName : item.name;
 
-          if (pData['is_active'] == false) {
-            throw _StoreCheckoutException(
-              'Товар «$displayName» сейчас недоступен для заказа (нет в наличии). Удалите его из корзины.',
-            );
-          }
-
           final String avail = ProductAvailability.normalize(pData);
           if (avail == ProductAvailability.outOfStock) {
             throw _StoreCheckoutException(
-              'Товар «$displayName» закончился (нет в наличии). Удалите его из корзины.',
+              'Товар «$displayName» сейчас недоступен для заказа (нет в наличии). Удалите его из корзины.',
             );
           }
 
@@ -279,31 +271,6 @@ class _CartScreenState extends State<CartScreen> {
             );
           }
           final double freshOldPrice = parseStorePrice(pData['old_price']);
-
-          if (avail == ProductAvailability.inStock) {
-            final rawStock = pData['stock'];
-            final int curStock = rawStock is num
-                ? rawStock.toInt()
-                : (int.tryParse(rawStock?.toString() ?? '') ?? 0);
-            if (curStock <= 0) {
-              throw _StoreCheckoutException(
-                'Товар «$displayName» закончился на складе (нет в наличии). Удалите его из корзины.',
-              );
-            }
-            if (curStock < item.quantity) {
-              throw _StoreCheckoutException(
-                'Товара «$displayName» недостаточно на складе: доступно $curStock шт., а в корзине ${item.quantity} шт.',
-              );
-            }
-            final int nextStock = curStock - item.quantity;
-            productUpdates[pSnap.reference] = {
-              'stock': nextStock,
-              if (nextStock <= 0) ...{
-                'availability': ProductAvailability.outOfStock,
-                'is_active': false,
-              },
-            };
-          }
 
           freshSubtotal += freshPrice * item.quantity;
           freshProblemParts.add('$displayName (x${item.quantity})');
@@ -392,12 +359,7 @@ class _CartScreenState extends State<CartScreen> {
           SetOptions(merge: true),
         );
 
-        // 5. Атомарно уменьшаем stock (и при stock == 0 ставим is_active: false + out_of_stock)
-        productUpdates.forEach((pRef, updateMap) {
-          tx.update(pRef, updateMap);
-        });
-
-        // 6. Обновляем сквозной счётчик заказов и создаём заказ по свежим данным БД
+        // 5. Обновляем сквозной счётчик заказов и создаём заказ по свежим данным БД
         tx.set(
           counterRef,
           {
