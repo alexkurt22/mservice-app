@@ -273,7 +273,8 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                       final status = data['status'] ?? '';
                       final bool isFromStore = data['is_from_store'] == true;
                       final bool isJustDelayed = data['is_just_delayed'] == true;
-                      final double debtAmount = getOrderDebt(data);
+                      final double debtAmount =
+                          status == 'completed' ? getOrderDebt(data) : 0.0;
                       final int bonusesUsed =
                           ((data['bonuses_used'] ?? 0) as num?)?.toInt() ?? 0;
                       final double totalPrice = parseOrderAmount(

@@ -19,7 +19,10 @@ String formatOrderAmount(double value) {
 }
 
 /// Возвращает актуальный долг по заказу (учитывает и новый has_debt/debt_amount_num, и старый String).
+/// Долг может существовать ТОЛЬКО у завершённого заказа (status == 'completed').
 double getOrderDebt(Map<String, dynamic> data) {
+  if (data['status'] != 'completed') return 0.0;
+  if (data['is_just_delayed'] == true) return 0.0;
   if (data['has_debt'] == false) return 0.0;
   final double debt =
       parseOrderAmount(data['debt_amount_num'] ?? data['debt_amount']);
