@@ -187,6 +187,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _checkAndInitClientDoc();
       _updateLastSeen();
       _claimPendingBonusesOnStart();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ClientPushNavigationService.instance.markHomeReady();
+        }
+      });
     }
   }
 

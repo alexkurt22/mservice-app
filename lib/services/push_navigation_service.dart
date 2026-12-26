@@ -35,6 +35,9 @@ class ClientPushNavigationService {
 
   String? _activeClientPhone;
   final Set<String> _handledMessageIds = <String>{};
+  RemoteMessage? _pendingInitialMessage;
+  bool _homeReady = false;
+  bool _isConsumingInitial = false;
 
   OverlayEntry? _activeBannerEntry;
   Timer? _bannerDismissTimer;
@@ -92,9 +95,55 @@ class ClientPushNavigationService {
   /// Останавливает отслеживание обновления токена при выходе из аккаунта.
   Future<void> clearSession() async {
     _activeClientPhone = null;
+    _homeReady = false;
+    _pendingInitialMessage = null;
     await _tokenRefreshSub?.cancel();
     _tokenRefreshSub = null;
     _dismissActiveBanner();
+  }
+
+  /// Сообщает сервису, что `HomeScreen` загружен и готов принимать переход по Deep Link
+  /// при холодном старте (`getInitialMessage()`).
+  void markHomeReady() {
+    _homeReady = true;
+    if (_pendingInitialMessage != null) {
+      unawaited(_consumePendingInitialMessage());
+    }
+  }
+
+  /// Ожидает готовности `clientNavigatorKey.currentState` и стартового `HomeScreen`
+  /// перед выполнением перехода по Deep Link.
+  Future<NavigatorState?> _waitForNavigatorReady({
+    bool waitForHome = false,
+  }) async {
+    const step = Duration(milliseconds: 100);
+    const maxAttempts = 60; // до 6 секунд
+    for (int i = 0; i < maxAttempts; i++) {
+      final nav = clientNavigatorKey.currentState;
+      if (nav != null && nav.mounted) {
+        // Если ждём загрузку HomeScreen, даём ему до 2.5 сек; дальше не блокируем
+        if (!waitForHome || _homeReady || i >= 25) {
+          return nav;
+        }
+      }
+      await Future.delayed(step);
+    }
+    final nav = clientNavigatorKey.currentState;
+    return (nav != null && nav.mounted) ? nav : null;
+  }
+
+  Future<void> _consumePendingInitialMessage() async {
+    if (_isConsumingInitial || _pendingInitialMessage == null) return;
+    _isConsumingInitial = true;
+    try {
+      final nav = await _waitForNavigatorReady(waitForHome: true);
+      final msg = _pendingInitialMessage;
+      if (nav == null || msg == null) return;
+      _pendingInitialMessage = null;
+      await _handleRemoteMessageTap(msg, waitForHome: false);
+    } finally {
+      _isConsumingInitial = false;
+    }
   }
 
   /// Инициализирует обработку Deep Links во всех 3 состояниях приложения.
@@ -107,17 +156,17 @@ class ClientPushNavigationService {
       final initialMessage =
           await FirebaseMessaging.instance.getInitialMessage();
       if (initialMessage != null) {
+        _pendingInitialMessage = initialMessage;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          Future.delayed(const Duration(milliseconds: 350), () {
-            _handleRemoteMessageTap(initialMessage);
-          });
+          unawaited(_consumePendingInitialMessage());
         });
       }
 
       // 2. Background (приложение было свёрнуто)
       await _onMessageOpenedAppSub?.cancel();
-      _onMessageOpenedAppSub =
-          FirebaseMessaging.onMessageOpenedApp.listen(_handleRemoteMessageTap);
+      _onMessageOpenedAppSub = FirebaseMessaging.onMessageOpenedApp.listen(
+        (msg) => unawaited(_handleRemoteMessageTap(msg)),
+      );
 
       // 3. Foreground (приложение открыто) -> кликабельный верхний баннер
       await _onMessageSub?.cancel();
@@ -290,7 +339,13 @@ class ClientPushNavigationService {
     });
   }
 
-  Future<void> _handleRemoteMessageTap(RemoteMessage message) async {
+  Future<void> _handleRemoteMessageTap(
+    RemoteMessage message, {
+    bool waitForHome = false,
+  }) async {
+    final nav = await _waitForNavigatorReady(waitForHome: waitForHome);
+    if (nav == null) return;
+
     final msgId = message.messageId;
     if (msgId != null && msgId.isNotEmpty) {
       if (_handledMessageIds.contains(msgId)) return;
@@ -304,7 +359,7 @@ class ClientPushNavigationService {
 
   /// Выполняет переход по Deep Link из блока `data`.
   Future<void> handlePushData(Map<String, dynamic> data) async {
-    final nav = clientNavigatorKey.currentState;
+    final nav = await _waitForNavigatorReady();
     if (nav == null) return;
 
     final prefs = await SharedPreferences.getInstance();
