@@ -10,6 +10,9 @@ class ProductAvailability {
   static const String outOfStock = 'out_of_stock';
 
   static String normalize(Map<String, dynamic> data) {
+    if (data['is_active'] == false) {
+      return outOfStock;
+    }
     final raw = (data['availability'] ?? '').toString().trim();
     if (raw == inStock || raw == onOrder || raw == outOfStock) {
       return raw;
@@ -103,8 +106,7 @@ List<Map<String, String>> extractProductSpecs(Map<String, dynamic> data) {
 }
 
 /// Позиция в корзине клиентского магазина.
-/// Поля [_crmSupplier] и [_crmPurchasePrice] хранятся исключительно для передачи
-/// в документ заказа CRM (`orders.store_items`) и НИКОГДА не показываются клиенту.
+/// Клиентское приложение строго не читает и не передаёт внутренние закупочные поля CRM.
 class StoreCartItem {
   final String productId;
   final String name;
@@ -115,8 +117,6 @@ class StoreCartItem {
   final String barcode;
   final String? primaryDriveId;
   final int warrantyDays;
-  final String _crmSupplier;
-  final double _crmPurchasePrice;
   int quantity;
 
   StoreCartItem({
@@ -129,11 +129,8 @@ class StoreCartItem {
     required this.barcode,
     required this.primaryDriveId,
     this.warrantyDays = 0,
-    required String crmSupplier,
-    required double crmPurchasePrice,
     this.quantity = 1,
-  })  : _crmSupplier = crmSupplier,
-        _crmPurchasePrice = crmPurchasePrice;
+  });
 
   double get lineTotal => price * quantity;
 
@@ -152,8 +149,6 @@ class StoreCartItem {
       barcode: (data['barcode'] ?? '').toString().trim(),
       primaryDriveId: driveIds.isNotEmpty ? driveIds.first : null,
       warrantyDays: parseWarrantyDays(data['warranty_days']),
-      crmSupplier: (data['supplier'] ?? '').toString().trim(),
-      crmPurchasePrice: parseStorePrice(data['purchase_price']),
       quantity: 1,
     );
   }
@@ -171,9 +166,6 @@ class StoreCartItem {
       if (barcode.isNotEmpty) 'barcode': barcode,
       if (primaryDriveId != null && primaryDriveId!.isNotEmpty)
         'drive_file_id': primaryDriveId,
-      // Служебные поля для CRM (не показываются в клиентском UI)
-      if (_crmSupplier.isNotEmpty) 'supplier': _crmSupplier,
-      if (_crmPurchasePrice > 0) 'purchase_price': _crmPurchasePrice,
     };
   }
 }
@@ -194,6 +186,7 @@ class StoreCartController extends ChangeNotifier {
   int quantityOf(String productId) => _items[productId]?.quantity ?? 0;
 
   void addProduct(String productId, Map<String, dynamic> data) {
+    if (data['is_active'] == false) return;
     final availability = ProductAvailability.normalize(data);
     if (availability == ProductAvailability.outOfStock) return;
 

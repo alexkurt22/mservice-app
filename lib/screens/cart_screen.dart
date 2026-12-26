@@ -7,8 +7,17 @@ import '../theme/app_theme.dart';
 import '../utils/loyalty_helper.dart';
 import '../utils/order_number_helper.dart';
 import '../utils/store_helper.dart';
+import '../utils/warranty_helper.dart';
 import '../widgets/brand_widgets.dart';
 import 'my_orders_screen.dart';
+
+class _StoreCheckoutException implements Exception {
+  final String message;
+  const _StoreCheckoutException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 /// Экран корзины и оформления заказа магазина (`orders` с `is_from_store: true`).
 /// Поддерживает выбор произвольной суммы бонусов (0..maxAllowed) и 100% оплату бонусами.
@@ -211,8 +220,6 @@ class _CartScreenState extends State<CartScreen> {
           ? _selectedBonuses.clamp(0, maxAllowedLocal)
           : 0;
 
-      final String summaryProblem =
-          cartItems.map((i) => '${i.name} (x${i.quantity})').join(', ');
       final String comment = _commentCtrl.text.trim();
 
       final clientRef = db.collection('clients').doc(activePhone);
@@ -220,10 +227,116 @@ class _CartScreenState extends State<CartScreen> {
       final counterRef = db.collection('settings').doc('counters');
       final int existingOrdersCount = await countExistingOrders(db);
 
+      double finalSubtotal = subtotal;
+
       await db.runTransaction((tx) async {
         // 1. Все чтения строго ДО любых записей (требование Firestore Transaction)
         final clientSnap = await tx.get(clientRef);
         final counterSnap = await tx.get(counterRef);
+        final productSnaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+        for (final item in cartItems) {
+          final pRef = db.collection('products').doc(item.productId);
+          productSnaps[item.productId] = await tx.get(pRef);
+        }
+
+        // 2. Валидация каждого товара по свежим данным БД (существование, активность, цена, остаток stock)
+        double freshSubtotal = 0.0;
+        final List<Map<String, dynamic>> freshOrderItems = [];
+        final List<String> freshProblemParts = [];
+        final Map<DocumentReference<Map<String, dynamic>>, Map<String, dynamic>>
+            productUpdates = {};
+
+        for (final item in cartItems) {
+          final pSnap = productSnaps[item.productId];
+          if (pSnap == null || !pSnap.exists || pSnap.data() == null) {
+            throw _StoreCheckoutException(
+              'Товар «${item.name}» больше не существует в каталоге. Удалите его из корзины.',
+            );
+          }
+
+          final pData = pSnap.data()!;
+          final String freshName = (pData['name'] ?? item.name).toString().trim();
+          final String displayName =
+              freshName.isNotEmpty ? freshName : item.name;
+
+          if (pData['is_active'] == false) {
+            throw _StoreCheckoutException(
+              'Товар «$displayName» сейчас недоступен для заказа (нет в наличии). Удалите его из корзины.',
+            );
+          }
+
+          final String avail = ProductAvailability.normalize(pData);
+          if (avail == ProductAvailability.outOfStock) {
+            throw _StoreCheckoutException(
+              'Товар «$displayName» закончился (нет в наличии). Удалите его из корзины.',
+            );
+          }
+
+          final double freshPrice = parseStorePrice(pData['price']);
+          if (freshPrice <= 0) {
+            throw _StoreCheckoutException(
+              'У товара «$displayName» не указана актуальная цена. Удалите его из корзины или обратитесь в поддержку.',
+            );
+          }
+          final double freshOldPrice = parseStorePrice(pData['old_price']);
+
+          if (avail == ProductAvailability.inStock) {
+            final rawStock = pData['stock'];
+            final int curStock = rawStock is num
+                ? rawStock.toInt()
+                : (int.tryParse(rawStock?.toString() ?? '') ?? 0);
+            if (curStock <= 0) {
+              throw _StoreCheckoutException(
+                'Товар «$displayName» закончился на складе (нет в наличии). Удалите его из корзины.',
+              );
+            }
+            if (curStock < item.quantity) {
+              throw _StoreCheckoutException(
+                'Товара «$displayName» недостаточно на складе: доступно $curStock шт., а в корзине ${item.quantity} шт.',
+              );
+            }
+            final int nextStock = curStock - item.quantity;
+            productUpdates[pSnap.reference] = {
+              'stock': nextStock,
+              if (nextStock <= 0) ...{
+                'availability': ProductAvailability.outOfStock,
+                'is_active': false,
+              },
+            };
+          }
+
+          freshSubtotal += freshPrice * item.quantity;
+          freshProblemParts.add('$displayName (x${item.quantity})');
+
+          final driveIds = extractProductDriveIds(pData);
+          final String? freshDriveId =
+              driveIds.isNotEmpty ? driveIds.first : item.primaryDriveId;
+          final String freshBarcode =
+              (pData['barcode'] ?? item.barcode).toString().trim();
+          final String freshCondition =
+              (pData['condition'] ?? item.condition).toString();
+          final int freshWarranty = pData.containsKey('warranty_days')
+              ? parseWarrantyDays(pData['warranty_days'])
+              : item.warrantyDays;
+
+          freshOrderItems.add({
+            'product_id': item.productId,
+            'name': displayName,
+            'quantity': item.quantity,
+            'price': freshPrice,
+            if (freshOldPrice > freshPrice) 'old_price': freshOldPrice,
+            'condition': freshCondition,
+            'availability': avail,
+            'warranty_days': freshWarranty,
+            if (freshBarcode.isNotEmpty) 'barcode': freshBarcode,
+            if (freshDriveId != null && freshDriveId.isNotEmpty)
+              'drive_file_id': freshDriveId,
+          });
+        }
+
+        freshSubtotal = (freshSubtotal * 100).round() / 100.0;
+        finalSubtotal = freshSubtotal;
+
         final clientData = clientSnap.data();
         final int nextOrderNumber = computeNextOrderNumber(
           counterSnap.data(),
@@ -237,8 +350,9 @@ class _CartScreenState extends State<CartScreen> {
         final String orderClientName =
             dbClientName.isNotEmpty ? dbClientName : activeName;
 
+        // Пересчёт бонусов и денежного остатка строго от актуальной freshSubtotal из БД
         final int maxByPercent = _maxDiscountPercent > 0
-            ? ((subtotal * _maxDiscountPercent) / 100.0).floor()
+            ? ((freshSubtotal * _maxDiscountPercent) / 100.0).floor()
             : 0;
         final int actualBonusesUsed = requestedBonuses > 0
             ? math.min(
@@ -246,15 +360,12 @@ class _CartScreenState extends State<CartScreen> {
                 math.min(freshBonuses, math.max(0, maxByPercent)),
               )
             : 0;
-        final double cashDue = math.max(0.0, subtotal - actualBonusesUsed);
+        final double cashDue = math.max(
+          0.0,
+          ((freshSubtotal - actualBonusesUsed) * 100).round() / 100.0,
+        );
 
-        final productSnaps = <String, DocumentSnapshot>{};
-        for (final item in cartItems) {
-          final pRef = db.collection('products').doc(item.productId);
-          productSnaps[item.productId] = await tx.get(pRef);
-        }
-
-        // 2. Списание ровно выбранного количества бонусов + bonus_history
+        // 3. Списание ровно выбранного количества бонусов + bonus_history
         if (actualBonusesUsed > 0) {
           tx.set(
             clientRef,
@@ -269,7 +380,7 @@ class _CartScreenState extends State<CartScreen> {
           });
         }
 
-        // 3. Сохраняем адрес доставки в профиль клиента
+        // 4. Сохраняем адрес доставки в профиль клиента
         if (address.isNotEmpty) {
           tx.set(
             clientRef,
@@ -278,26 +389,12 @@ class _CartScreenState extends State<CartScreen> {
           );
         }
 
-        // 4. Аккуратно уменьшаем stock для товаров "В наличии" только если stock > 0
-        for (final item in cartItems) {
-          final pSnap = productSnaps[item.productId];
-          if (pSnap != null && pSnap.exists && pSnap.data() != null) {
-            final pData = pSnap.data() as Map<String, dynamic>;
-            final avail = ProductAvailability.normalize(pData);
-            if (avail == ProductAvailability.inStock) {
-              final rawStock = pData['stock'];
-              final int curStock = rawStock is num
-                  ? rawStock.toInt()
-                  : (int.tryParse(rawStock?.toString() ?? '') ?? 0);
-              if (curStock > 0) {
-                final nextStock = math.max(0, curStock - item.quantity);
-                tx.update(pSnap.reference, {'stock': nextStock});
-              }
-            }
-          }
-        }
+        // 5. Атомарно уменьшаем stock (и при stock == 0 ставим is_active: false + out_of_stock)
+        productUpdates.forEach((pRef, updateMap) {
+          tx.update(pRef, updateMap);
+        });
 
-        // 5. Обновляем сквозной счётчик заказов и создаём заказ с order_number + doc_number
+        // 6. Обновляем сквозной счётчик заказов и создаём заказ по свежим данным БД
         tx.set(
           counterRef,
           {
@@ -313,7 +410,7 @@ class _CartScreenState extends State<CartScreen> {
           'phone': activePhone,
           'client_name': orderClientName,
           'device_type': 'Заказ из магазина',
-          'problem': summaryProblem,
+          'problem': freshProblemParts.join(', '),
           'status': 'new',
           'source': 'store',
           'is_from_store': true,
@@ -321,9 +418,9 @@ class _CartScreenState extends State<CartScreen> {
           'delivery_type': 'delivery',
           'address': address,
           if (comment.isNotEmpty) 'client_comment': comment,
-          'store_items': cartItems.map((i) => i.toOrderItemMap()).toList(),
-          'subtotal': subtotal,
-          'total_price': subtotal,
+          'store_items': freshOrderItems,
+          'subtotal': freshSubtotal,
+          'total_price': freshSubtotal,
           'bonuses_used': actualBonusesUsed,
           'bonuses_refunded': false,
           'cash_due': cashDue,
@@ -334,6 +431,7 @@ class _CartScreenState extends State<CartScreen> {
         });
       });
 
+      final bool priceChanged = (finalSubtotal - subtotal).abs() > 0.009;
       storeCart.clear();
 
       if (!mounted) return;
@@ -354,8 +452,10 @@ class _CartScreenState extends State<CartScreen> {
               ),
             ],
           ),
-          content: const Text(
-            'Ваш заказ из магазина передан менеджеру. Статус можно отслеживать в разделе «Мои заказы».',
+          content: Text(
+            priceChanged
+                ? 'Ваш заказ из магазина передан менеджеру.\nИтоговая сумма пересчитана по актуальным ценам каталога: ${formatStorePrice(finalSubtotal)} TMT.\nСтатус можно отслеживать в разделе «Мои заказы».'
+                : 'Ваш заказ из магазина передан менеджеру. Статус можно отслеживать в разделе «Мои заказы».',
           ),
           actions: [
             TextButton(
@@ -380,12 +480,14 @@ class _CartScreenState extends State<CartScreen> {
       );
     } catch (e) {
       if (mounted) {
+        final String msg = e is _StoreCheckoutException
+            ? e.message
+            : 'Не удалось оформить заказ: ${e.toString().replaceFirst('Exception: ', '')}';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Не удалось оформить заказ: ${e.toString().replaceFirst('Exception: ', '')}',
-            ),
+            content: Text(msg),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
