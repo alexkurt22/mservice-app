@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../widgets/drive_media_widgets.dart';
+import 'loyalty_helper.dart';
 import 'warranty_helper.dart';
 
 /// Статусы наличия товара в магазине.
@@ -171,8 +175,11 @@ class StoreCartItem {
 }
 
 /// Глобальный контроллер корзины (живёт между витриной, карточкой товара и экраном корзины).
+/// Синхронизирует состояние корзины в `clients/{phone}` для мягкого напоминания о «брошенной корзине».
 class StoreCartController extends ChangeNotifier {
   final Map<String, StoreCartItem> _items = {};
+  Timer? _syncTimer;
+  int _syncSeq = 0;
 
   List<StoreCartItem> get items => _items.values.toList();
   bool get isEmpty => _items.isEmpty;
@@ -185,6 +192,53 @@ class StoreCartController extends ChangeNotifier {
 
   int quantityOf(String productId) => _items[productId]?.quantity ?? 0;
 
+  void _scheduleRemoteCartSync({bool immediate = false}) {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    final int seq = ++_syncSeq;
+    final int count = totalCount;
+
+    if (immediate) {
+      _writeRemoteCartState(count, seq);
+      return;
+    }
+
+    _syncTimer = Timer(const Duration(milliseconds: 600), () {
+      _writeRemoteCartState(count, seq);
+    });
+  }
+
+  Future<void> _writeRemoteCartState(int count, int seq) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (seq != _syncSeq) return;
+      final raw =
+          (prefs.getString('phone') ?? prefs.getString('user_phone') ?? '')
+              .trim();
+      if (raw.isEmpty) return;
+
+      final phone = normalizeTmPhone(raw) ?? raw;
+      final clientRef =
+          FirebaseFirestore.instance.collection('clients').doc(phone);
+
+      if (count > 0) {
+        await clientRef.update({
+          'cart_updated_at': FieldValue.serverTimestamp(),
+          'cart_items_count': count,
+          'cart_reminder_sent': false,
+        });
+      } else {
+        await clientRef.update({
+          'cart_items_count': 0,
+          'cart_updated_at': null,
+          'cart_reminder_sent': false,
+        });
+      }
+    } catch (_) {
+      // Не мешаем работе пользователя при отсутствии сети или неавторизованной сессии
+    }
+  }
+
   void addProduct(String productId, Map<String, dynamic> data) {
     if (data['is_active'] == false) return;
     final availability = ProductAvailability.normalize(data);
@@ -196,6 +250,7 @@ class StoreCartController extends ChangeNotifier {
       _items[productId] = StoreCartItem.fromProductDoc(productId, data);
     }
     notifyListeners();
+    _scheduleRemoteCartSync();
   }
 
   void increment(String productId) {
@@ -203,6 +258,7 @@ class StoreCartController extends ChangeNotifier {
     if (item == null) return;
     item.quantity += 1;
     notifyListeners();
+    _scheduleRemoteCartSync();
   }
 
   void decrement(String productId) {
@@ -214,18 +270,28 @@ class StoreCartController extends ChangeNotifier {
       item.quantity -= 1;
     }
     notifyListeners();
+    _scheduleRemoteCartSync(immediate: _items.isEmpty);
   }
 
   void remove(String productId) {
     if (_items.remove(productId) != null) {
       notifyListeners();
+      _scheduleRemoteCartSync(immediate: _items.isEmpty);
     }
   }
 
-  void clear() {
-    if (_items.isEmpty) return;
-    _items.clear();
-    notifyListeners();
+  void clear({bool syncRemote = true}) {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    final int seq = ++_syncSeq;
+    final bool hadItems = _items.isNotEmpty;
+    if (hadItems) {
+      _items.clear();
+      notifyListeners();
+    }
+    if (syncRemote && hadItems) {
+      _writeRemoteCartState(0, seq);
+    }
   }
 }
 

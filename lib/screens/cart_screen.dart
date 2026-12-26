@@ -380,14 +380,17 @@ class _CartScreenState extends State<CartScreen> {
           });
         }
 
-        // 4. Сохраняем адрес доставки в профиль клиента
-        if (address.isNotEmpty) {
-          tx.set(
-            clientRef,
-            {'address': address},
-            SetOptions(merge: true),
-          );
-        }
+        // 4. Сохраняем адрес доставки и сбрасываем статус брошенной корзины в профиле клиента
+        tx.set(
+          clientRef,
+          {
+            if (address.isNotEmpty) 'address': address,
+            'cart_items_count': 0,
+            'cart_updated_at': null,
+            'cart_reminder_sent': false,
+          },
+          SetOptions(merge: true),
+        );
 
         // 5. Атомарно уменьшаем stock (и при stock == 0 ставим is_active: false + out_of_stock)
         productUpdates.forEach((pRef, updateMap) {
@@ -432,7 +435,7 @@ class _CartScreenState extends State<CartScreen> {
       });
 
       final bool priceChanged = (finalSubtotal - subtotal).abs() > 0.009;
-      storeCart.clear();
+      storeCart.clear(syncRemote: false);
 
       if (!mounted) return;
       await showDialog(
