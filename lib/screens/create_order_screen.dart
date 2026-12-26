@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/media_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/order_number_helper.dart';
 import '../widgets/brand_widgets.dart';
 import 'support_chat_screen.dart';
 
@@ -19,12 +20,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   final _problemController = TextEditingController();
   final _addressController = TextEditingController();
 
-  static const String _defaultCategory = 'Компьютерная техника';
+  static const String _fallbackDefaultCategory = 'Компьютерная техника';
 
-  // --- КАТЕГОРИИ ЗАЯВОК (из settings/categories_v2, по умолчанию 1 базовая) ---
-  List<String> _categories = [_defaultCategory];
+  // --- КАТЕГОРИИ ЗАЯВОК (из settings/categories_v2; по умолчанию выбор скрыт) ---
+  bool _showCategories = false;
+  String _defaultCategoryName = _fallbackDefaultCategory;
+  List<String> _categories = [_fallbackDefaultCategory];
   Map<String, List<String>> _subCategoriesByDir = {};
-  String _selectedCategory = _defaultCategory;
+  String _selectedCategory = _fallbackDefaultCategory;
   String? _selectedSubCategory;
 
   // --- СПОСОБ ОПЛАТЫ ---
@@ -79,13 +82,22 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           .collection('settings')
           .doc('categories_v2')
           .get();
-      if (!doc.exists || doc.data() == null) return;
+      if (!doc.exists || doc.data() == null || !mounted) return;
 
       final raw = doc.data()!;
+      final bool showCats = raw['show_categories'] == true;
+      final String rawDefault =
+          (raw['default_category'] ?? '').toString().trim();
+      final String resolvedDefault =
+          rawDefault.isNotEmpty ? rawDefault : _fallbackDefaultCategory;
+
       final Map<String, List<String>> parsed = {};
       raw.forEach((key, value) {
         final cleanKey = key.trim();
-        if (cleanKey.isNotEmpty && value is List) {
+        if (cleanKey.isNotEmpty &&
+            cleanKey != 'show_categories' &&
+            cleanKey != 'default_category' &&
+            value is List) {
           final subs = value
               .map((e) => e.toString().trim())
               .where((e) => e.isNotEmpty)
@@ -95,18 +107,25 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         }
       });
 
-      if (parsed.isEmpty || !mounted) return;
-      final dirs = parsed.keys.toList()..sort();
+      final List<String> dirs = parsed.keys.toList()..sort();
+      if (dirs.isEmpty) {
+        dirs.add(resolvedDefault);
+      } else if (dirs.contains(resolvedDefault)) {
+        dirs.remove(resolvedDefault);
+        dirs.insert(0, resolvedDefault);
+      }
+
       setState(() {
+        _showCategories = showCats;
+        _defaultCategoryName = resolvedDefault;
         _categories = dirs;
         _subCategoriesByDir = parsed;
-        if (!_categories.contains(_selectedCategory)) {
-          _selectedCategory = _categories.first;
-          _selectedSubCategory = null;
-        }
+        _selectedCategory =
+            dirs.contains(resolvedDefault) ? resolvedDefault : dirs.first;
+        _selectedSubCategory = null;
       });
     } catch (_) {
-      // При ошибке сети остаётся 1 базовая категория по умолчанию
+      // При ошибке сети выбор категорий остаётся скрытым, используется базовая категория
     }
   }
 
@@ -254,10 +273,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final clientName =
           prefs.getString('client_name') ?? 'Неизвестный пользователь';
       final address = _addressController.text.trim();
-      final String effectiveDeviceType =
-          (_selectedSubCategory != null && _selectedSubCategory!.isNotEmpty)
-              ? '$_selectedCategory • $_selectedSubCategory'
-              : _selectedCategory;
+      final String fallbackCat = _defaultCategoryName.trim().isNotEmpty
+          ? _defaultCategoryName.trim()
+          : 'Общая заявка';
+      final String effectiveCategory =
+          _showCategories ? _selectedCategory : fallbackCat;
+      final String effectiveDeviceType = (_showCategories &&
+              _selectedSubCategory != null &&
+              _selectedSubCategory!.isNotEmpty)
+          ? '$effectiveCategory • $_selectedSubCategory'
+          : effectiveCategory;
       final problemText = _problemController.text.trim().isNotEmpty
           ? _problemController.text.trim()
           : 'Фото поломки ($effectiveDeviceType)';
@@ -266,7 +291,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         'client_name': clientName,
         'phone': phone,
         if (address.isNotEmpty) 'address': address,
-        'category': _selectedCategory,
+        'category': effectiveCategory,
         'device_type': effectiveDeviceType,
         'problem': problemText,
         'payment_method': _selectedPaymentMethod,
@@ -292,8 +317,34 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         }
       }
 
-      final orderRef =
-          await FirebaseFirestore.instance.collection('orders').add(orderData);
+      final db = FirebaseFirestore.instance;
+      final orderRef = db.collection('orders').doc();
+      final counterRef = db.collection('settings').doc('counters');
+      final int existingOrdersCount = await countExistingOrders(db);
+
+      await db.runTransaction((tx) async {
+        final counterSnap = await tx.get(counterRef);
+        final int nextOrderNumber = computeNextOrderNumber(
+          counterSnap.data(),
+          existingOrdersCount,
+        );
+        final String docNumber =
+            formatOrderDocNumber(nextOrderNumber, DateTime.now());
+
+        tx.set(
+          counterRef,
+          {
+            'order_seq': nextOrderNumber,
+            'updated_at': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        tx.set(orderRef, {
+          ...orderData,
+          'order_number': nextOrderNumber,
+          'doc_number': docNumber,
+        });
+      });
 
       // Если клиент указал новый адрес — сохраняем его в профиль клиента
       if (address.isNotEmpty &&
@@ -430,117 +481,125 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // --- БЛОК 1: КАТЕГОРИИ ---
-              Text(
-                'КАТЕГОРИЯ',
-                style: AppTheme.displayStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: c.textSecondary,
-                  letterSpacing: 1.1,
+              // --- БЛОК 1: КАТЕГОРИИ (только если включено в settings/categories_v2.show_categories) ---
+              if (_showCategories) ...[
+                Text(
+                  'КАТЕГОРИЯ',
+                  style: AppTheme.displayStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.textSecondary,
+                    letterSpacing: 1.1,
+                  ),
                 ),
-              ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 102,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: _categories.length,
-                itemBuilder: (context, index) {
-                  final catName = _categories[index];
-                  final isSelected = _selectedCategory == catName;
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 102,
+                  child: ListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _categories.length,
+                    itemBuilder: (context, index) {
+                      final catName = _categories[index];
+                      final isSelected = _selectedCategory == catName;
 
-                  return GestureDetector(
-                    onTap: () => setState(() {
-                      if (_selectedCategory != catName) {
-                        _selectedCategory = catName;
-                        _selectedSubCategory = null;
-                      }
-                    }),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      constraints: const BoxConstraints(minWidth: 112),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      margin: const EdgeInsets.only(right: 10),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? c.accent.withOpacity(context.isDarkMode ? 0.2 : 0.1)
-                            : c.surface,
-                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                        border: Border.all(
-                          color: isSelected ? c.accent : c.border,
-                          width: isSelected ? 1.5 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            _iconForCategory(catName),
-                            size: 30,
-                            color: isSelected ? c.accentText : c.textSecondary,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            catName,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: isSelected ? c.accentText : c.textPrimary,
+                      return GestureDetector(
+                        onTap: () => setState(() {
+                          if (_selectedCategory != catName) {
+                            _selectedCategory = catName;
+                            _selectedSubCategory = null;
+                          }
+                        }),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          constraints: const BoxConstraints(minWidth: 112),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          margin: const EdgeInsets.only(right: 10),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? c.accent.withOpacity(
+                                    context.isDarkMode ? 0.2 : 0.1)
+                                : c.surface,
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusCard),
+                            border: Border.all(
+                              color: isSelected ? c.accent : c.border,
+                              width: isSelected ? 1.5 : 1,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            if ((_subCategoriesByDir[_selectedCategory] ?? const [])
-                .isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: (_subCategoriesByDir[_selectedCategory] ?? const [])
-                    .map((sub) {
-                  final isSubSelected = _selectedSubCategory == sub;
-                  return ChoiceChip(
-                    label: Text(sub),
-                    selected: isSubSelected,
-                    showCheckmark: false,
-                    onSelected: (selected) {
-                      setState(() {
-                        _selectedSubCategory = selected ? sub : null;
-                      });
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                _iconForCategory(catName),
+                                size: 30,
+                                color:
+                                    isSelected ? c.accentText : c.textSecondary,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                catName,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: isSelected
+                                      ? c.accentText
+                                      : c.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
                     },
-                    selectedColor: c.accent,
-                    backgroundColor: c.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(
-                        color: isSubSelected ? c.accent : c.border,
-                      ),
-                    ),
-                    labelStyle: TextStyle(
-                      fontSize: 12.5,
-                      color: isSubSelected ? Colors.white : c.textPrimary,
-                      fontWeight:
-                          isSubSelected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
+                  ),
+                ),
+                if ((_subCategoriesByDir[_selectedCategory] ?? const [])
+                    .isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: (_subCategoriesByDir[_selectedCategory] ?? const [])
+                        .map((sub) {
+                      final isSubSelected = _selectedSubCategory == sub;
+                      return ChoiceChip(
+                        label: Text(sub),
+                        selected: isSubSelected,
+                        showCheckmark: false,
+                        onSelected: (selected) {
+                          setState(() {
+                            _selectedSubCategory = selected ? sub : null;
+                          });
+                        },
+                        selectedColor: c.accent,
+                        backgroundColor: c.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color: isSubSelected ? c.accent : c.border,
+                          ),
+                        ),
+                        labelStyle: TextStyle(
+                          fontSize: 12.5,
+                          color: isSubSelected ? Colors.white : c.textPrimary,
+                          fontWeight: isSubSelected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+                const SizedBox(height: 22),
+              ],
 
-            // --- БЛОК 2: ОПИСАНИЕ ПРОБЛЕМЫ И ФОТО ---
-            const SizedBox(height: 22),
-            Text(
+              // --- БЛОК 2: ОПИСАНИЕ ПРОБЛЕМЫ И ФОТО ---
+              Text(
               'ОПИШИТЕ ПРОБЛЕМУ',
               style: TextStyle(
                 fontSize: 12,

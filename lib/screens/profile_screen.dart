@@ -30,11 +30,11 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   
-  // --- РЕДАКТИРОВАНИЕ ФИО / НИКНЕЙМА ---
+  // --- РЕДАКТИРОВАНИЕ ИМЕНИ / НИКНЕЙМА (свободно в любой момент) ---
   Future<void> _showEditNameDialog(String currentName) async {
     final c = context.appColors;
-    final initial = currentName == 'Клиент' ? '' : currentName;
-    final nameController = TextEditingController(text: initial);
+    final initialName = currentName == 'Клиент' ? '' : currentName;
+    final nameController = TextEditingController(text: initialName);
     String? errorText;
     bool isSaving = false;
 
@@ -45,7 +45,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (dialogCtx, setStateDialog) {
           return AlertDialog(
             title: Text(
-              'Отображаемое имя',
+              'Имя / Никнейм',
               style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
             ),
             content: Column(
@@ -53,7 +53,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Укажите ФИО или никнейм — оно будет отображаться в профиле, комментариях и новых заявках.',
+                  'Отображается в профиле, чатах, комментариях и новых заявках. Можно менять в любой момент.',
                   style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                 ),
                 const SizedBox(height: 14),
@@ -64,7 +64,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   textCapitalization: TextCapitalization.words,
                   style: TextStyle(color: c.textPrimary),
                   decoration: InputDecoration(
-                    labelText: 'ФИО или никнейм',
+                    labelText: 'Имя / Никнейм *',
                     hintText: 'Например, Марат или Marat_TM',
                     prefixIcon: const Icon(Icons.person_outline_rounded),
                     errorText: errorText,
@@ -86,20 +86,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onPressed: isSaving
                     ? null
                     : () async {
-                        final trimmed = nameController.text
+                        final trimmedName = nameController.text
                             .trim()
                             .replaceAll(RegExp(r'\s+'), ' ');
-                        if (trimmed.isEmpty) {
+                        if (trimmedName.isEmpty) {
                           setStateDialog(
                               () => errorText = 'Имя не может быть пустым');
                           return;
                         }
-                        if (trimmed.length < 2) {
+                        if (trimmedName.length < 2) {
                           setStateDialog(
                               () => errorText = 'Минимум 2 символа');
                           return;
                         }
-                        if (trimmed.length > 50) {
+                        if (trimmedName.length > 50) {
                           setStateDialog(
                               () => errorText = 'Максимум 50 символов');
                           return;
@@ -114,14 +114,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               .doc(docId)
                               .set(
                             {
-                              'name': trimmed,
+                              'name': trimmedName,
                               'updated_at': FieldValue.serverTimestamp(),
                             },
                             SetOptions(merge: true),
                           );
                           final prefs = await SharedPreferences.getInstance();
-                          await prefs.setString('client_name', trimmed);
-                          await prefs.setString('user_name', trimmed);
+                          await prefs.setString('client_name', trimmedName);
+                          await prefs.setString('user_name', trimmedName);
 
                           if (mounted) {
                             Navigator.pop(ctx);
@@ -156,6 +156,131 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     Future.delayed(const Duration(milliseconds: 300), nameController.dispose);
+  }
+
+  // --- ОДНОКРАТНОЕ УКАЗАНИЕ ФИО ДЛЯ PDF-АКТОВ (с замочком после сохранения) ---
+  Future<void> _showFullNameOnceDialog() async {
+    final c = context.appColors;
+    final fullNameController = TextEditingController();
+    String? errorText;
+    bool isSaving = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setStateDialog) {
+          return AlertDialog(
+            title: Text(
+              'ФИО для актов (необязательно)',
+              style: AppTheme.displayStyle(fontSize: 17.5, color: c.textPrimary),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Используется только при печати актов выполненных работ. Если оставить пустым — в акте будет пустая строка для подписи от руки.\n\nВнимание: после сохранения изменить ФИО самостоятельно нельзя!',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: fullNameController,
+                    autofocus: true,
+                    maxLength: 80,
+                    textCapitalization: TextCapitalization.words,
+                    style: TextStyle(color: c.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Фамилия Имя Отчество',
+                      hintText: 'Например, Аманов Марат',
+                      prefixIcon: const Icon(Icons.badge_outlined),
+                      errorText: errorText,
+                    ),
+                    onChanged: (_) {
+                      if (errorText != null) {
+                        setStateDialog(() => errorText = null);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: Text('Позже', style: TextStyle(color: c.textSecondary)),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final trimmed = fullNameController.text
+                            .trim()
+                            .replaceAll(RegExp(r'\s+'), ' ');
+                        if (trimmed.length < 3) {
+                          setStateDialog(
+                              () => errorText = 'Введите ФИО (от 3 символов)');
+                          return;
+                        }
+                        if (trimmed.length > 80) {
+                          setStateDialog(
+                              () => errorText = 'Максимум 80 символов');
+                          return;
+                        }
+                        setStateDialog(() => isSaving = true);
+                        try {
+                          final docId = normalizeTmPhone(widget.phone) ??
+                              widget.phone.trim();
+                          await FirebaseFirestore.instance
+                              .collection('clients')
+                              .doc(docId)
+                              .set(
+                            {
+                              'full_name': trimmed,
+                              'updated_at': FieldValue.serverTimestamp(),
+                            },
+                            SetOptions(merge: true),
+                          );
+                          if (mounted) {
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content:
+                                    const Text('ФИО для актов сохранено!'),
+                                backgroundColor: c.success,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setStateDialog(() {
+                            isSaving = false;
+                            errorText = 'Не удалось сохранить: $e';
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Сохранить'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    Future.delayed(
+        const Duration(milliseconds: 300), fullNameController.dispose);
   }
 
   // --- ЛОГИКА ВЫХОДА С ПОДТВЕРЖДЕНИЕМ ---
@@ -471,10 +596,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // --- ОКНО ВВОДА ДАННЫХ ПРОФИЛЯ ---
-  Future<void> _showProfileForm() async {
+  Future<void> _showProfileForm({String currentFullName = ''}) async {
     final c = context.appColors;
     String? selectedGender;
     DateTime? selectedDate;
+    final fullNameCtrl = TextEditingController();
+    final bool hasLockedFullName = currentFullName.trim().isNotEmpty;
 
     await showDialog(
       context: context,
@@ -486,69 +613,97 @@ class _ProfileScreenState extends State<ProfileScreen> {
               'Личные данные',
               style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Укажите данные для получения подарков на День Рождения. Внимание: изменить их позже нельзя!',
-                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  dropdownColor: c.surface,
-                  style: TextStyle(color: c.textPrimary),
-                  decoration: const InputDecoration(
-                    labelText: 'Ваш пол',
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Укажите данные для получения подарков на День Рождения. Внимание: изменить их позже нельзя!',
+                    style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                   ),
-                  value: selectedGender,
-                  items: const [
-                    DropdownMenuItem(value: 'Мужской', child: Text('Мужской')),
-                    DropdownMenuItem(value: 'Женский', child: Text('Женский')),
-                  ],
-                  onChanged: (val) => setStateDialog(() => selectedGender = val),
-                ),
-                const SizedBox(height: 12),
-                InkWell(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusControl),
-                  onTap: () async {
-                    final date = await showDatePicker(
-                      context: context,
-                      initialDate: DateTime(2000),
-                      firstDate: DateTime(1930),
-                      lastDate: DateTime.now(),
-                    );
-                    if (date != null) setStateDialog(() => selectedDate = date);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 14),
-                    decoration: BoxDecoration(
-                      color: c.surfaceSubtle,
-                      border: Border.all(color: c.border),
-                      borderRadius:
-                          BorderRadius.circular(AppTheme.radiusControl),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    dropdownColor: c.surface,
+                    style: TextStyle(color: c.textPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'Ваш пол',
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          selectedDate == null
-                              ? 'Дата рождения'
-                              : '${selectedDate!.day.toString().padLeft(2, '0')}.${selectedDate!.month.toString().padLeft(2, '0')}.${selectedDate!.year}',
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: selectedDate == null
-                                ? c.textSecondary
-                                : c.textPrimary,
+                    value: selectedGender,
+                    items: const [
+                      DropdownMenuItem(value: 'Мужской', child: Text('Мужской')),
+                      DropdownMenuItem(value: 'Женский', child: Text('Женский')),
+                    ],
+                    onChanged: (val) =>
+                        setStateDialog(() => selectedGender = val),
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusControl),
+                    onTap: () async {
+                      final date = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime(2000),
+                        firstDate: DateTime(1930),
+                        lastDate: DateTime.now(),
+                      );
+                      if (date != null) {
+                        setStateDialog(() => selectedDate = date);
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: c.surfaceSubtle,
+                        border: Border.all(color: c.border),
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusControl),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            selectedDate == null
+                                ? 'Дата рождения'
+                                : '${selectedDate!.day.toString().padLeft(2, '0')}.${selectedDate!.month.toString().padLeft(2, '0')}.${selectedDate!.year}',
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: selectedDate == null
+                                  ? c.textSecondary
+                                  : c.textPrimary,
+                            ),
                           ),
-                        ),
-                        Icon(Icons.calendar_today_outlined,
-                            size: 19, color: c.textSecondary),
-                      ],
+                          Icon(Icons.calendar_today_outlined,
+                              size: 19, color: c.textSecondary),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  if (!hasLockedFullName) ...[
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: fullNameCtrl,
+                      maxLength: 80,
+                      textCapitalization: TextCapitalization.words,
+                      style: TextStyle(color: c.textPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'ФИО для актов (необязательно)',
+                        hintText: 'Можно оставить пустым',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                      ),
+                    ),
+                    Text(
+                      'Необязательно. Используется только при печати PDF-актов; после сохранения изменить нельзя.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.35,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -560,12 +715,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ? () async {
                         final formattedDate =
                             '${selectedDate!.day.toString().padLeft(2, '0')}.${selectedDate!.month.toString().padLeft(2, '0')}.${selectedDate!.year}';
+                        final trimmedFull = fullNameCtrl.text
+                            .trim()
+                            .replaceAll(RegExp(r'\s+'), ' ');
+                        final docId = normalizeTmPhone(widget.phone) ??
+                            widget.phone.trim();
                         await FirebaseFirestore.instance
                             .collection('clients')
-                            .doc(widget.phone)
+                            .doc(docId)
                             .set({
                           'gender': selectedGender,
                           'birth_date': formattedDate,
+                          if (!hasLockedFullName && trimmedFull.length >= 3)
+                            'full_name': trimmedFull,
                         }, SetOptions(merge: true));
                         if (mounted) Navigator.pop(ctx);
                       }
@@ -577,6 +739,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         },
       ),
     );
+    Future.delayed(const Duration(milliseconds: 300), fullNameCtrl.dispose);
   }
 
   // --- ВИДЖЕТ PUNCH-КАРТЫ (динамический цикл из settings/loyalty) ---
@@ -834,6 +997,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       stream: FirebaseFirestore.instance.collection('clients').doc(widget.phone).snapshots(),
       builder: (context, snapshot) {
         String clientName = 'Клиент';
+        String clientFullName = '';
         int points = 0;
         int cartridgeRefills = 0;
         String? gender;
@@ -843,6 +1007,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final data = snapshot.data!.data() as Map<String, dynamic>;
           final rawName = (data['name'] ?? '').toString().trim();
           if (rawName.isNotEmpty) clientName = rawName;
+          clientFullName = (data['full_name'] ?? '').toString().trim();
           points = getClientBonuses(data);
           cartridgeRefills = getClientRefills(data);
           gender = data['gender'] as String?;
@@ -857,7 +1022,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ШАПКА АККАУНТА: Имя (с редактированием) и телефон
+              // ШАПКА АККАУНТА: Имя/никнейм (свободно редактируемое) и телефон
               Material(
                 color: c.surface,
                 borderRadius: BorderRadius.circular(AppTheme.radiusCard),
@@ -914,7 +1079,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Изменить имя',
+                          tooltip: 'Изменить имя / никнейм',
                           onPressed: () => _showEditNameDialog(clientName),
                           icon: Icon(
                             Icons.edit_outlined,
@@ -1340,15 +1505,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 8),
 
-              // Личные данные (пол / дата рождения)
-              if (gender == null || birthDate == null)
+              // Личные данные (пол, дата рождения и необязательное ФИО для актов — с замочком после сохранения)
+              if (gender == null || birthDate == null) ...[
                 _buildMenuCard(
                   title: 'Заполнить личные данные',
-                  subtitle: 'Укажите дату рождения для подарков',
+                  subtitle: 'Пол, дата рождения (подарки) и ФИО для актов',
                   icon: Icons.person_add_alt_1_outlined,
-                  onTap: _showProfileForm,
-                )
-              else
+                  onTap: () =>
+                      _showProfileForm(currentFullName: clientFullName),
+                ),
+                const SizedBox(height: 8),
+                if (clientFullName.isEmpty)
+                  _buildMenuCard(
+                    title: 'ФИО для актов (необязательно)',
+                    subtitle:
+                        'Только для PDF-актов • после сохранения изменить нельзя',
+                    icon: Icons.badge_outlined,
+                    onTap: _showFullNameOnceDialog,
+                  )
+                else
+                  Card(
+                    elevation: 0,
+                    margin: EdgeInsets.zero,
+                    color: c.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      side: BorderSide(color: c.border, width: 1),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16.0, vertical: 12.0),
+                      child: Row(
+                        children: [
+                          Icon(Icons.badge_outlined,
+                              color: c.accentText, size: 20),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'ФИО для актов: $clientFullName',
+                              style:
+                                  TextStyle(fontSize: 14, color: c.textPrimary),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(Icons.lock_outline,
+                              size: 15, color: c.textSecondary),
+                        ],
+                      ),
+                    ),
+                  ),
+              ] else
                 Card(
                   elevation: 0,
                   margin: EdgeInsets.zero,
@@ -1389,6 +1595,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 size: 15, color: c.textSecondary),
                           ],
                         ),
+                        Divider(height: 20, color: c.border),
+                        if (clientFullName.isNotEmpty)
+                          Row(
+                            children: [
+                              Icon(Icons.badge_outlined,
+                                  color: c.accentText, size: 20),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'ФИО для актов: $clientFullName',
+                                  style: TextStyle(
+                                      fontSize: 14, color: c.textPrimary),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(Icons.lock_outline,
+                                  size: 15, color: c.textSecondary),
+                            ],
+                          )
+                        else
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: _showFullNameOnceDialog,
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 2.0),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.badge_outlined,
+                                      color: c.accentText, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'ФИО для актов (необязательно)',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.accentText,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Для PDF-актов • после сохранения изменить нельзя',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: c.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(Icons.chevron_right_rounded,
+                                      size: 20, color: c.textSecondary),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),

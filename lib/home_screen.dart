@@ -45,7 +45,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Stream<QuerySnapshot>? _notificationsStream;
   late final Stream<QuerySnapshot> _newsFeedStream;
   int _maxDiscountPercentUI = 100;
-  int _punchCycle = 5;
 
   @override
   void initState() {
@@ -68,7 +67,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {
         _maxDiscountPercentUI = cfg['max_discount_percent'] as int? ?? 100;
-        _punchCycle = (cfg['punch_cycle'] as int? ?? 5).clamp(2, 20);
       });
     }
   }
@@ -998,191 +996,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Компактная карточка лояльности (бонусы в Exo 2 + прогресс карты заправок).
-  Widget _buildLoyaltySummaryCard() {
-    if (_phone == null) return const SizedBox.shrink();
-    final c = context.appColors;
-
-    return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('clients')
-          .doc(_phone)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: AppShimmerBox(height: 92, borderRadius: 12),
-          );
-        }
-        final data = snapshot.data?.data() as Map<String, dynamic>?;
-        final int bonuses = getClientBonuses(data);
-        final int refills = getClientRefills(data);
-        final int cycle = _punchCycle;
-        final int progress = refills % cycle;
-        final bool freeReady = refills > 0 && progress == 0;
-        final int filledCount = freeReady ? cycle : progress;
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Material(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-            child: InkWell(
-              onTap: () => setState(() => _currentIndex = 1),
-              borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  border: Border.all(color: c.border, width: 1),
-                ),
-                child: Row(
-                  children: [
-                    // Левая часть — Бонусы в Exo 2
-                    Expanded(
-                      flex: 5,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.stars_rounded,
-                                  size: 16, color: c.accentText),
-                              const SizedBox(width: 5),
-                              Text(
-                                'Бонусы',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text(
-                                '$bonuses',
-                                style: AppTheme.displayStyle(
-                                  fontSize: 26,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'TMT',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (_maxDiscountPercentUI > 0)
-                            Text(
-                              'Оплата до $_maxDiscountPercentUI%',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: c.accentText,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 52,
-                      margin: const EdgeInsets.symmetric(horizontal: 14),
-                      color: c.border,
-                    ),
-                    // Правая часть — Карта заправок
-                    Expanded(
-                      flex: 6,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  'Карта заправок',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '$filledCount/$cycle',
-                                style: AppTheme.displayStyle(
-                                  fontSize: 13,
-                                  color: freeReady ? c.success : c.accentText,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: List.generate(
-                              cycle.clamp(1, 8),
-                              (i) => Expanded(
-                                child: Container(
-                                  height: 7,
-                                  margin: EdgeInsets.only(
-                                      right: i < cycle - 1 ? 4 : 0),
-                                  decoration: BoxDecoration(
-                                    color: i < filledCount
-                                        ? (freeReady ? c.success : c.accent)
-                                        : c.surfaceSubtle,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(
-                                      color: i < filledCount
-                                          ? Colors.transparent
-                                          : c.border,
-                                      width: 0.7,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            freeReady
-                                ? 'Бесплатная заправка готова!'
-                                : 'Осталось ${cycle - filledCount} до подарка',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: freeReady ? c.success : c.textSecondary,
-                              fontWeight: freeReady
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Uint8List? _tryDecodeBase64Image(dynamic raw) {
     if (raw == null) return null;
     final str = raw.toString().trim();
@@ -1890,11 +1703,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
 
-            // 2. Карточка лояльности (бонусы + карта заправок)
-            _buildLoyaltySummaryCard(),
-
-            // 3. Лента событий и акций
-            const SizedBox(height: 20),
+            // 2. Лента событий и акций
+            const SizedBox(height: 16),
             _buildNewsFeed(),
           ],
     );

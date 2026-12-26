@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../utils/loyalty_helper.dart';
+import '../utils/order_number_helper.dart';
 import '../utils/store_helper.dart';
 import '../widgets/brand_widgets.dart';
 import 'my_orders_screen.dart';
@@ -216,11 +217,20 @@ class _CartScreenState extends State<CartScreen> {
 
       final clientRef = db.collection('clients').doc(activePhone);
       final orderRef = db.collection('orders').doc();
+      final counterRef = db.collection('settings').doc('counters');
+      final int existingOrdersCount = await countExistingOrders(db);
 
       await db.runTransaction((tx) async {
         // 1. Все чтения строго ДО любых записей (требование Firestore Transaction)
         final clientSnap = await tx.get(clientRef);
+        final counterSnap = await tx.get(counterRef);
         final clientData = clientSnap.data();
+        final int nextOrderNumber = computeNextOrderNumber(
+          counterSnap.data(),
+          existingOrdersCount,
+        );
+        final String docNumber =
+            formatOrderDocNumber(nextOrderNumber, DateTime.now());
         final int freshBonuses = getClientBonuses(clientData);
         final String dbClientName =
             (clientData?['name'] ?? '').toString().trim();
@@ -287,8 +297,19 @@ class _CartScreenState extends State<CartScreen> {
           }
         }
 
-        // 5. Создаём заказ в orders с явным разделением total_price / bonuses_used / cash_due
+        // 5. Обновляем сквозной счётчик заказов и создаём заказ с order_number + doc_number
+        tx.set(
+          counterRef,
+          {
+            'order_seq': nextOrderNumber,
+            'updated_at': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
         tx.set(orderRef, {
+          'order_number': nextOrderNumber,
+          'doc_number': docNumber,
           'phone': activePhone,
           'client_name': orderClientName,
           'device_type': 'Заказ из магазина',
