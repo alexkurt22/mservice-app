@@ -7,6 +7,7 @@ import '../services/media_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/order_number_helper.dart';
 import '../widgets/brand_widgets.dart';
+import 'map_picker_screen.dart';
 import 'support_chat_screen.dart';
 
 class CreateOrderScreen extends StatefulWidget {
@@ -759,6 +760,38 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               decoration: const InputDecoration(
                 hintText: 'Ссылка Google Карт или координаты (необязательно)',
                 prefixIcon: Icon(Icons.map_outlined),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: c.accentText,
+                  side: BorderSide(color: c.accent.withOpacity(0.6)),
+                ),
+                onPressed: () async {
+                  final pickedUrl = await Navigator.push<String>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MapPickerScreen(
+                        initialMapUrl: _addressMapUrlController.text.trim(),
+                      ),
+                    ),
+                  );
+                  if (pickedUrl != null &&
+                      pickedUrl.trim().isNotEmpty &&
+                      mounted) {
+                    setState(() {
+                      _addressMapUrlController.text = pickedUrl.trim();
+                    });
+                  }
+                },
+                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                label: const Text(
+                  'Выбрать на карте',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
             ),
 
