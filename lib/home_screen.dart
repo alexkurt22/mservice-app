@@ -1575,7 +1575,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'Незакрытый долг',
+                                            'К оплате',
                                             style: TextStyle(
                                               color: c.danger,
                                               fontSize: 12,

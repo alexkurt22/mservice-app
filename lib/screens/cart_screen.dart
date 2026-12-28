@@ -30,6 +30,7 @@ class CartScreen extends StatefulWidget {
 
 class _CartScreenState extends State<CartScreen> {
   final TextEditingController _addressCtrl = TextEditingController();
+  final TextEditingController _addressMapUrlCtrl = TextEditingController();
   final TextEditingController _commentCtrl = TextEditingController();
   final TextEditingController _bonusesCtrl = TextEditingController();
 
@@ -54,6 +55,7 @@ class _CartScreenState extends State<CartScreen> {
   @override
   void dispose() {
     _addressCtrl.dispose();
+    _addressMapUrlCtrl.dispose();
     _commentCtrl.dispose();
     _bonusesCtrl.dispose();
     super.dispose();
@@ -85,6 +87,7 @@ class _CartScreenState extends State<CartScreen> {
       final cfg = await loadLoyaltySettings();
       int bonuses = 0;
       String address = '';
+      String addressMapUrl = '';
 
       if (phone.isNotEmpty) {
         final doc = await FirebaseFirestore.instance
@@ -97,6 +100,7 @@ class _CartScreenState extends State<CartScreen> {
           final dbName = (data['name'] ?? '').toString().trim();
           if (dbName.isNotEmpty) name = dbName;
           address = (data['address'] ?? '').toString().trim();
+          addressMapUrl = (data['address_map_url'] ?? '').toString().trim();
         }
       }
 
@@ -108,6 +112,10 @@ class _CartScreenState extends State<CartScreen> {
           _maxDiscountPercent = cfg['max_discount_percent'] as int? ?? 100;
           if (address.isNotEmpty && _addressCtrl.text.trim().isEmpty) {
             _addressCtrl.text = address;
+          }
+          if (addressMapUrl.isNotEmpty &&
+              _addressMapUrlCtrl.text.trim().isEmpty) {
+            _addressMapUrlCtrl.text = addressMapUrl;
           }
           _isLoadingUser = false;
         });
@@ -199,10 +207,11 @@ class _CartScreenState extends State<CartScreen> {
     }
 
     final address = _addressCtrl.text.trim();
-    if (address.isEmpty) {
+    final addressMapUrl = _addressMapUrlCtrl.text.trim();
+    if (address.isEmpty && addressMapUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Укажите адрес доставки'),
+          content: Text('Укажите адрес доставки или ссылку на Google Карты'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -347,11 +356,12 @@ class _CartScreenState extends State<CartScreen> {
           });
         }
 
-        // 4. Сохраняем адрес доставки и сбрасываем статус брошенной корзины в профиле клиента
+        // 4. Сохраняем адрес доставки / карту и сбрасываем статус брошенной корзины в профиле клиента
         tx.set(
           clientRef,
           {
             if (address.isNotEmpty) 'address': address,
+            'address_map_url': addressMapUrl,
             'cart_items_count': 0,
             'cart_updated_at': null,
             'cart_reminder_sent': false,
@@ -381,7 +391,8 @@ class _CartScreenState extends State<CartScreen> {
           'is_from_store': true,
           'is_offline': false,
           'delivery_type': 'delivery',
-          'address': address,
+          if (address.isNotEmpty) 'address': address,
+          if (addressMapUrl.isNotEmpty) 'address_map_url': addressMapUrl,
           if (comment.isNotEmpty) 'client_comment': comment,
           'store_items': freshOrderItems,
           'subtotal': freshSubtotal,
@@ -699,8 +710,21 @@ class _CartScreenState extends State<CartScreen> {
                               controller: _addressCtrl,
                               style: TextStyle(color: c.textPrimary),
                               decoration: const InputDecoration(
-                                labelText: 'Адрес доставки *',
+                                labelText: 'Адрес доставки',
                                 prefixIcon: Icon(Icons.location_on_outlined),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _addressMapUrlCtrl,
+                              keyboardType: TextInputType.url,
+                              style: TextStyle(color: c.textPrimary),
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Google Карты / координаты (необязательно)',
+                                hintText:
+                                    'https://maps.app.goo.gl/... или 37.95, 58.38',
+                                prefixIcon: Icon(Icons.map_outlined),
                               ),
                             ),
                             const SizedBox(height: 12),

@@ -19,6 +19,7 @@ class CreateOrderScreen extends StatefulWidget {
 class _CreateOrderScreenState extends State<CreateOrderScreen> {
   final _problemController = TextEditingController();
   final _addressController = TextEditingController();
+  final _addressMapUrlController = TextEditingController();
 
   static const String _fallbackDefaultCategory = 'Компьютерная техника';
 
@@ -41,6 +42,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   bool _isLoading = false;
   String _savedProfileAddress = '';
+  String _savedProfileMapUrl = '';
 
   // --- МЕДИА ФАЙЛЫ (Google Drive) ---
   File? _attachedImage;
@@ -141,11 +143,20 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           .get();
       if (doc.exists) {
         final addr = (doc.data()?['address'] ?? '').toString().trim();
-        if (addr.isNotEmpty && mounted) {
+        final mapUrl = (doc.data()?['address_map_url'] ?? '').toString().trim();
+        if (mounted) {
           setState(() {
-            _savedProfileAddress = addr;
-            if (_addressController.text.isEmpty) {
-              _addressController.text = addr;
+            if (addr.isNotEmpty) {
+              _savedProfileAddress = addr;
+              if (_addressController.text.isEmpty) {
+                _addressController.text = addr;
+              }
+            }
+            if (mapUrl.isNotEmpty) {
+              _savedProfileMapUrl = mapUrl;
+              if (_addressMapUrlController.text.isEmpty) {
+                _addressMapUrlController.text = mapUrl;
+              }
             }
           });
         }
@@ -157,6 +168,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   void dispose() {
     _problemController.dispose();
     _addressController.dispose();
+    _addressMapUrlController.dispose();
     super.dispose();
   }
 
@@ -273,6 +285,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final clientName =
           prefs.getString('client_name') ?? 'Неизвестный пользователь';
       final address = _addressController.text.trim();
+      final addressMapUrl = _addressMapUrlController.text.trim();
       final String fallbackCat = _defaultCategoryName.trim().isNotEmpty
           ? _defaultCategoryName.trim()
           : 'Общая заявка';
@@ -291,6 +304,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         'client_name': clientName,
         'phone': phone,
         if (address.isNotEmpty) 'address': address,
+        if (addressMapUrl.isNotEmpty) 'address_map_url': addressMapUrl,
         'category': effectiveCategory,
         'device_type': effectiveDeviceType,
         'problem': problemText,
@@ -346,14 +360,23 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         });
       });
 
-      // Если клиент указал новый адрес — сохраняем его в профиль клиента
-      if (address.isNotEmpty &&
-          address != _savedProfileAddress &&
-          phone.startsWith('+993')) {
-        await FirebaseFirestore.instance
-            .collection('clients')
-            .doc(phone)
-            .set({'address': address}, SetOptions(merge: true));
+      // Если клиент указал/изменил адрес или ссылку на Google Карты — сохраняем в профиль по умолчанию
+      if (phone.startsWith('+993')) {
+        final Map<String, dynamic> clientAddressPatch = {};
+        if (address != _savedProfileAddress &&
+            (address.isNotEmpty || _savedProfileAddress.isNotEmpty)) {
+          clientAddressPatch['address'] = address;
+        }
+        if (addressMapUrl != _savedProfileMapUrl &&
+            (addressMapUrl.isNotEmpty || _savedProfileMapUrl.isNotEmpty)) {
+          clientAddressPatch['address_map_url'] = addressMapUrl;
+        }
+        if (clientAddressPatch.isNotEmpty) {
+          await FirebaseFirestore.instance
+              .collection('clients')
+              .doc(phone)
+              .set(clientAddressPatch, SetOptions(merge: true));
+        }
       }
 
       // Загружаем фото поломки на Google Диск в папку orders
@@ -726,6 +749,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               decoration: const InputDecoration(
                 hintText: 'Адрес (необязательно, если нужен выезд)',
                 prefixIcon: Icon(Icons.location_on_outlined),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _addressMapUrlController,
+              keyboardType: TextInputType.url,
+              style: TextStyle(color: c.textPrimary),
+              decoration: const InputDecoration(
+                hintText: 'Ссылка Google Карт или координаты (необязательно)',
+                prefixIcon: Icon(Icons.map_outlined),
               ),
             ),
 

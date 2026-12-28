@@ -616,7 +616,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                                               BorderRadius.circular(6),
                                         ),
                                         child: Text(
-                                          'Долг: ${formatOrderAmount(debtAmount)} TMT',
+                                          'К оплате: ${formatOrderAmount(debtAmount)} TMT',
                                           style: AppTheme.displayStyle(
                                             color: Colors.white,
                                             fontWeight: FontWeight.w700,

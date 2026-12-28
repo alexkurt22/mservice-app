@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_theme.dart';
 import '../utils/debt_helper.dart';
+import '../utils/map_url_helper.dart';
 import '../utils/store_helper.dart';
 import '../utils/warranty_helper.dart';
 import '../widgets/drive_media_widgets.dart';
@@ -613,13 +614,13 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                data['is_from_store'] == true ? 'Тип заказа:' : 'Устройство:',
+                data['is_from_store'] == true ? 'Тип заказа:' : 'Категория:',
                 style: TextStyle(color: c.textSecondary),
               ),
               Text(
                 data['is_from_store'] == true
                     ? 'Заказ из магазина'
-                    : '${data['device_type'] ?? 'Устройство'}',
+                    : '${data['device_type'] ?? 'Категория'}',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: c.textPrimary,
@@ -785,7 +786,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'ОСТАТОК ДОЛГА:',
+                  'К ОПЛАТЕ:',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     color: c.danger,
@@ -832,6 +833,8 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
           final bool isJustDelayed = data['is_just_delayed'] == true;
           final double debtAmount = getOrderDebt(data);
           final String address = (data['address'] ?? '').toString().trim();
+          final String addressMapUrl =
+              (data['address_map_url'] ?? '').toString().trim();
           final String driveFileId =
               (data['drive_file_id'] ?? '').toString().trim();
           final String mediaStatus = (data['media_status'] ?? '').toString();
@@ -976,6 +979,28 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                             ],
                           ),
                         ],
+                        if (addressMapUrl.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: c.accentText,
+                              side: BorderSide(
+                                color: c.accent.withOpacity(0.5),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () =>
+                                launchExternalMapUrl(context, addressMapUrl),
+                            icon: const Icon(Icons.directions_outlined, size: 17),
+                            label: const Text(
+                              'Открыть на карте / Маршрут',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                         if (driveFileId.isNotEmpty) ...[
                           const SizedBox(height: 14),
                           DriveImageWidget(
@@ -1018,7 +1043,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'По этому заказу есть незакрытый долг: ${formatOrderAmount(debtAmount)} TMT',
+                            'К оплате по этому заказу: ${formatOrderAmount(debtAmount)} TMT',
                             style: AppTheme.displayStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,

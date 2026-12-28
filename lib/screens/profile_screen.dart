@@ -1429,14 +1429,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Незакрытый долг: ${formatOrderAmount(totalDebt)} TMT',
+                                  'К оплате: ${formatOrderAmount(totalDebt)} TMT',
                                   style: AppTheme.displayStyle(
                                     fontSize: 15,
                                     color: c.danger,
                                   ),
                                 ),
                                 Text(
-                                  'Заказов с долгом: $debtCount • Нажмите для деталей',
+                                  'Заказов к оплате: $debtCount • Нажмите для деталей',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: c.textSecondary,
