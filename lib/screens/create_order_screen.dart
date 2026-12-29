@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/media_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/client_address_helper.dart';
 import '../utils/order_number_helper.dart';
 import '../widgets/brand_widgets.dart';
 import 'map_picker_screen.dart';
@@ -42,8 +43,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   ];
 
   bool _isLoading = false;
-  String _savedProfileAddress = '';
-  String _savedProfileMapUrl = '';
+  String _clientPhone = '';
+  List<ClientAddress> _savedAddresses = [];
+  String? _selectedAddressId;
+  bool _noAddressSelected = false;
 
   // --- МЕДИА ФАЙЛЫ (Google Drive) ---
   File? _attachedImage;
@@ -135,34 +138,72 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   Future<void> _loadSavedAddress() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final phone = prefs.getString('phone');
-      if (phone == null || phone.isEmpty) return;
+      final phone = (prefs.getString('phone') ?? '').trim();
+      if (phone.isEmpty) return;
 
       final doc = await FirebaseFirestore.instance
           .collection('clients')
           .doc(phone)
           .get();
-      if (doc.exists) {
-        final addr = (doc.data()?['address'] ?? '').toString().trim();
-        final mapUrl = (doc.data()?['address_map_url'] ?? '').toString().trim();
-        if (mounted) {
-          setState(() {
-            if (addr.isNotEmpty) {
-              _savedProfileAddress = addr;
-              if (_addressController.text.isEmpty) {
-                _addressController.text = addr;
-              }
-            }
-            if (mapUrl.isNotEmpty) {
-              _savedProfileMapUrl = mapUrl;
-              if (_addressMapUrlController.text.isEmpty) {
-                _addressMapUrlController.text = mapUrl;
-              }
-            }
-          });
-        }
+      if (mounted) {
+        final parsed = doc.exists ? parseClientAddresses(doc.data()) : const <ClientAddress>[];
+        setState(() {
+          _clientPhone = phone;
+          _savedAddresses = parsed;
+          if (parsed.isNotEmpty) {
+            final first = parsed.first;
+            _selectedAddressId = first.id;
+            _noAddressSelected = false;
+            _addressController.text = first.address;
+            _addressMapUrlController.text = first.effectiveMapUrl;
+          }
+        });
       }
     } catch (_) {}
+  }
+
+  Future<void> _addAndSelectAddress() async {
+    final added = await showClientAddressEditorDialog(
+      context: context,
+      title: 'Добавить адрес',
+    );
+    if (added == null || !mounted) return;
+
+    final updated = mergeClientAddressIntoList(
+      _savedAddresses,
+      address: added.address,
+      mapUrl: added.effectiveMapUrl,
+      overwriteExistingMapPoint: true,
+    );
+
+    final normAdded = normalizeClientAddressText(added.address);
+    ClientAddress selected = updated.last;
+    if (normAdded.isNotEmpty) {
+      final match = updated
+          .where((a) => normalizeClientAddressText(a.address) == normAdded)
+          .toList();
+      if (match.isNotEmpty) selected = match.first;
+    }
+
+    setState(() {
+      _savedAddresses = updated;
+      _selectedAddressId = selected.id;
+      _noAddressSelected = false;
+      _addressController.text = selected.address;
+      _addressMapUrlController.text = selected.effectiveMapUrl;
+    });
+
+    if (_clientPhone.startsWith('+993')) {
+      try {
+        await saveClientAddressesList(
+          db: FirebaseFirestore.instance,
+          phone: _clientPhone,
+          addresses: updated,
+        );
+      } catch (e) {
+        debugPrint('Ошибка сохранения адреса в профиль: $e');
+      }
+    }
   }
 
   @override
@@ -285,8 +326,21 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final phone = prefs.getString('phone') ?? 'Неизвестный номер';
       final clientName =
           prefs.getString('client_name') ?? 'Неизвестный пользователь';
-      final address = _addressController.text.trim();
-      final addressMapUrl = _addressMapUrlController.text.trim();
+      String address = _addressController.text.trim();
+      String addressMapUrl = _addressMapUrlController.text.trim();
+      if (_savedAddresses.isNotEmpty) {
+        if (_noAddressSelected) {
+          address = '';
+          addressMapUrl = '';
+        } else {
+          final matched = _savedAddresses
+              .where((a) => a.id == _selectedAddressId)
+              .toList();
+          final sel = matched.isNotEmpty ? matched.first : _savedAddresses.first;
+          address = sel.address.trim();
+          addressMapUrl = sel.effectiveMapUrl;
+        }
+      }
       final String fallbackCat = _defaultCategoryName.trim().isNotEmpty
           ? _defaultCategoryName.trim()
           : 'Общая заявка';
@@ -361,23 +415,20 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         });
       });
 
-      // Если клиент указал/изменил адрес или ссылку на Google Карты — сохраняем в профиль по умолчанию
-      if (phone.startsWith('+993')) {
-        final Map<String, dynamic> clientAddressPatch = {};
-        if (address != _savedProfileAddress &&
-            (address.isNotEmpty || _savedProfileAddress.isNotEmpty)) {
-          clientAddressPatch['address'] = address;
-        }
-        if (addressMapUrl != _savedProfileMapUrl &&
-            (addressMapUrl.isNotEmpty || _savedProfileMapUrl.isNotEmpty)) {
-          clientAddressPatch['address_map_url'] = addressMapUrl;
-        }
-        if (clientAddressPatch.isNotEmpty) {
-          await FirebaseFirestore.instance
-              .collection('clients')
-              .doc(phone)
-              .set(clientAddressPatch, SetOptions(merge: true));
-        }
+      // Если у клиента ещё не было сохранённых адресов, но он указал новый при заявке — сохраняем в `addresses`
+      if (phone.startsWith('+993') &&
+          _savedAddresses.isEmpty &&
+          (address.isNotEmpty || addressMapUrl.isNotEmpty)) {
+        final updated = mergeClientAddressIntoList(
+          _savedAddresses,
+          address: address,
+          mapUrl: addressMapUrl,
+        );
+        await saveClientAddressesList(
+          db: FirebaseFirestore.instance,
+          phone: phone,
+          addresses: updated,
+        );
       }
 
       // Загружаем фото поломки на Google Диск в папку orders
@@ -744,56 +795,129 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            TextField(
-              controller: _addressController,
-              style: TextStyle(color: c.textPrimary),
-              decoration: const InputDecoration(
-                hintText: 'Адрес (необязательно, если нужен выезд)',
-                prefixIcon: Icon(Icons.location_on_outlined),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _addressMapUrlController,
-              keyboardType: TextInputType.url,
-              style: TextStyle(color: c.textPrimary),
-              decoration: const InputDecoration(
-                hintText: 'Ссылка Google Карт или координаты (необязательно)',
-                prefixIcon: Icon(Icons.map_outlined),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: c.accentText,
-                  side: BorderSide(color: c.accent.withOpacity(0.6)),
-                ),
-                onPressed: () async {
-                  final pickedUrl = await Navigator.push<String>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => MapPickerScreen(
-                        initialMapUrl: _addressMapUrlController.text.trim(),
-                      ),
+            if (_savedAddresses.isNotEmpty) ...[
+              ..._savedAddresses.map((addr) {
+                final bool isSelected =
+                    !_noAddressSelected && _selectedAddressId == addr.id;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ClientAddressRow(
+                    item: addr,
+                    selected: isSelected,
+                    leading: Icon(
+                      isSelected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 20,
+                      color: isSelected ? c.accent : c.textSecondary,
                     ),
-                  );
-                  if (pickedUrl != null &&
-                      pickedUrl.trim().isNotEmpty &&
-                      mounted) {
-                    setState(() {
-                      _addressMapUrlController.text = pickedUrl.trim();
-                    });
-                  }
-                },
-                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                label: const Text(
-                  'Выбрать на карте',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                    onTap: () {
+                      setState(() {
+                        _selectedAddressId = addr.id;
+                        _noAddressSelected = false;
+                        _addressController.text = addr.address;
+                        _addressMapUrlController.text = addr.effectiveMapUrl;
+                      });
+                    },
+                  ),
+                );
+              }),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: c.accentText,
+                      side: BorderSide(color: c.accent.withOpacity(0.6)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: _addAndSelectAddress,
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 17),
+                    label: const Text(
+                      '+ Добавить адрес',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  FilterChip(
+                    label: const Text('Без адреса'),
+                    selected: _noAddressSelected,
+                    showCheckmark: false,
+                    selectedColor: c.surfaceSubtle,
+                    backgroundColor: c.surface,
+                    side: BorderSide(
+                      color: _noAddressSelected ? c.accent : c.border,
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _noAddressSelected
+                          ? c.accentText
+                          : c.textSecondary,
+                    ),
+                    onSelected: (val) {
+                      setState(() {
+                        _noAddressSelected = val;
+                        if (!val && _selectedAddressId == null) {
+                          _selectedAddressId = _savedAddresses.first.id;
+                        }
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ] else ...[
+              TextField(
+                controller: _addressController,
+                style: TextStyle(color: c.textPrimary),
+                decoration: const InputDecoration(
+                  hintText: 'Адрес (необязательно, если нужен выезд)',
+                  prefixIcon: Icon(Icons.location_on_outlined),
                 ),
               ),
-            ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _addressMapUrlController,
+                keyboardType: TextInputType.url,
+                style: TextStyle(color: c.textPrimary),
+                decoration: const InputDecoration(
+                  hintText: 'Ссылка Google Карт или координаты (необязательно)',
+                  prefixIcon: Icon(Icons.map_outlined),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: c.accentText,
+                    side: BorderSide(color: c.accent.withOpacity(0.6)),
+                  ),
+                  onPressed: () async {
+                    final pickedUrl = await Navigator.push<String>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => MapPickerScreen(
+                          initialMapUrl: _addressMapUrlController.text.trim(),
+                        ),
+                      ),
+                    );
+                    if (pickedUrl != null &&
+                        pickedUrl.trim().isNotEmpty &&
+                        mounted) {
+                      setState(() {
+                        _addressMapUrlController.text = pickedUrl.trim();
+                      });
+                    }
+                  },
+                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                  label: const Text(
+                    'Выбрать на карте',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
 
             // --- БЛОК 3: СПОСОБ ОПЛАТЫ ---
             const SizedBox(height: 22),

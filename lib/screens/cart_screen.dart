@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
+import '../utils/client_address_helper.dart';
 import '../utils/loyalty_helper.dart';
 import '../utils/order_number_helper.dart';
 import '../utils/store_helper.dart';
@@ -46,6 +47,8 @@ class _CartScreenState extends State<CartScreen> {
   String _clientName = 'Клиент';
   int _clientBonuses = 0;
   int _maxDiscountPercent = 100;
+  List<ClientAddress> _savedAddresses = [];
+  String? _selectedAddressId;
 
   @override
   void initState() {
@@ -87,8 +90,7 @@ class _CartScreenState extends State<CartScreen> {
 
       final cfg = await loadLoyaltySettings();
       int bonuses = 0;
-      String address = '';
-      String addressMapUrl = '';
+      List<ClientAddress> parsedAddresses = const [];
 
       if (phone.isNotEmpty) {
         final doc = await FirebaseFirestore.instance
@@ -100,8 +102,7 @@ class _CartScreenState extends State<CartScreen> {
           bonuses = getClientBonuses(data);
           final dbName = (data['name'] ?? '').toString().trim();
           if (dbName.isNotEmpty) name = dbName;
-          address = (data['address'] ?? '').toString().trim();
-          addressMapUrl = (data['address_map_url'] ?? '').toString().trim();
+          parsedAddresses = parseClientAddresses(data);
         }
       }
 
@@ -111,12 +112,12 @@ class _CartScreenState extends State<CartScreen> {
           _clientName = name;
           _clientBonuses = bonuses;
           _maxDiscountPercent = cfg['max_discount_percent'] as int? ?? 100;
-          if (address.isNotEmpty && _addressCtrl.text.trim().isEmpty) {
-            _addressCtrl.text = address;
-          }
-          if (addressMapUrl.isNotEmpty &&
-              _addressMapUrlCtrl.text.trim().isEmpty) {
-            _addressMapUrlCtrl.text = addressMapUrl;
+          _savedAddresses = parsedAddresses;
+          if (parsedAddresses.isNotEmpty) {
+            final first = parsedAddresses.first;
+            _selectedAddressId = first.id;
+            _addressCtrl.text = first.address;
+            _addressMapUrlCtrl.text = first.effectiveMapUrl;
           }
           _isLoadingUser = false;
         });
@@ -124,6 +125,49 @@ class _CartScreenState extends State<CartScreen> {
     } catch (e) {
       debugPrint('Ошибка загрузки данных для корзины: $e');
       if (mounted) setState(() => _isLoadingUser = false);
+    }
+  }
+
+  Future<void> _addAndSelectAddress() async {
+    final added = await showClientAddressEditorDialog(
+      context: context,
+      title: 'Добавить адрес доставки',
+    );
+    if (added == null || !mounted) return;
+
+    final updated = mergeClientAddressIntoList(
+      _savedAddresses,
+      address: added.address,
+      mapUrl: added.effectiveMapUrl,
+      overwriteExistingMapPoint: true,
+    );
+
+    final normAdded = normalizeClientAddressText(added.address);
+    ClientAddress selected = updated.last;
+    if (normAdded.isNotEmpty) {
+      final match = updated
+          .where((a) => normalizeClientAddressText(a.address) == normAdded)
+          .toList();
+      if (match.isNotEmpty) selected = match.first;
+    }
+
+    setState(() {
+      _savedAddresses = updated;
+      _selectedAddressId = selected.id;
+      _addressCtrl.text = selected.address;
+      _addressMapUrlCtrl.text = selected.effectiveMapUrl;
+    });
+
+    if (_clientPhone.isNotEmpty) {
+      try {
+        await saveClientAddressesList(
+          db: FirebaseFirestore.instance,
+          phone: _clientPhone,
+          addresses: updated,
+        );
+      } catch (e) {
+        debugPrint('Ошибка сохранения адреса в профиль: $e');
+      }
     }
   }
 
@@ -207,12 +251,20 @@ class _CartScreenState extends State<CartScreen> {
       return;
     }
 
-    final address = _addressCtrl.text.trim();
-    final addressMapUrl = _addressMapUrlCtrl.text.trim();
+    String address = _addressCtrl.text.trim();
+    String addressMapUrl = _addressMapUrlCtrl.text.trim();
+    if (_savedAddresses.isNotEmpty) {
+      final matched = _savedAddresses
+          .where((a) => a.id == _selectedAddressId)
+          .toList();
+      final sel = matched.isNotEmpty ? matched.first : _savedAddresses.first;
+      address = sel.address.trim();
+      addressMapUrl = sel.effectiveMapUrl;
+    }
     if (address.isEmpty && addressMapUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Укажите адрес доставки или ссылку на Google Карты'),
+          content: Text('Укажите адрес доставки или выберите точку на карте'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -357,12 +409,17 @@ class _CartScreenState extends State<CartScreen> {
           });
         }
 
-        // 4. Сохраняем адрес доставки / карту и сбрасываем статус брошенной корзины в профиле клиента
+        // 4. Сохраняем адрес доставки в `addresses` (с синхронизацией индекса 0)
+        // и сбрасываем статус брошенной корзины в профиле клиента
+        final mergedAddresses = mergeClientAddressIntoList(
+          parseClientAddresses(clientData),
+          address: address,
+          mapUrl: addressMapUrl,
+        );
         tx.set(
           clientRef,
           {
-            if (address.isNotEmpty) 'address': address,
-            'address_map_url': addressMapUrl,
+            ...buildClientAddressesFirestorePayload(mergedAddresses),
             'cart_items_count': 0,
             'cart_updated_at': null,
             'cart_reminder_sent': false,
@@ -707,70 +764,128 @@ class _CartScreenState extends State<CartScreen> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            TextField(
-                              controller: _addressCtrl,
-                              style: TextStyle(color: c.textPrimary),
-                              decoration: const InputDecoration(
-                                labelText: 'Адрес доставки',
-                                prefixIcon: Icon(Icons.location_on_outlined),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _addressMapUrlCtrl,
-                              keyboardType: TextInputType.url,
-                              style: TextStyle(color: c.textPrimary),
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'Google Карты / координаты (необязательно)',
-                                hintText:
-                                    'https://maps.app.goo.gl/... или 37.95, 58.38',
-                                prefixIcon: Icon(Icons.map_outlined),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: c.accentText,
-                                  side: BorderSide(
-                                    color: c.accent.withOpacity(0.6),
+                            if (_savedAddresses.isNotEmpty) ...[
+                              ..._savedAddresses.map((addr) {
+                                final bool isSelected =
+                                    _selectedAddressId == addr.id;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: ClientAddressRow(
+                                    item: addr,
+                                    selected: isSelected,
+                                    leading: Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked_rounded
+                                          : Icons.radio_button_unchecked_rounded,
+                                      size: 20,
+                                      color: isSelected
+                                          ? c.accent
+                                          : c.textSecondary,
+                                    ),
+                                    onTap: _isSubmitting
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              _selectedAddressId = addr.id;
+                                              _addressCtrl.text = addr.address;
+                                              _addressMapUrlCtrl.text =
+                                                  addr.effectiveMapUrl;
+                                            });
+                                          },
+                                  ),
+                                );
+                              }),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: c.accentText,
+                                    side: BorderSide(
+                                      color: c.accent.withOpacity(0.6),
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : _addAndSelectAddress,
+                                  icon: const Icon(
+                                    Icons.add_location_alt_outlined,
+                                    size: 17,
+                                  ),
+                                  label: const Text(
+                                    '+ Добавить адрес',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w600),
                                   ),
                                 ),
-                                onPressed: _isSubmitting
-                                    ? null
-                                    : () async {
-                                        final pickedUrl =
-                                            await Navigator.push<String>(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => MapPickerScreen(
-                                              initialMapUrl:
-                                                  _addressMapUrlCtrl.text
-                                                      .trim(),
-                                            ),
-                                          ),
-                                        );
-                                        if (pickedUrl != null &&
-                                            pickedUrl.trim().isNotEmpty &&
-                                            mounted) {
-                                          setState(() {
-                                            _addressMapUrlCtrl.text =
-                                                pickedUrl.trim();
-                                          });
-                                        }
-                                      },
-                                icon: const Icon(
-                                  Icons.add_location_alt_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text(
-                                  'Выбрать на карте',
-                                  style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            ] else ...[
+                              TextField(
+                                controller: _addressCtrl,
+                                style: TextStyle(color: c.textPrimary),
+                                decoration: const InputDecoration(
+                                  labelText: 'Адрес доставки',
+                                  prefixIcon: Icon(Icons.location_on_outlined),
                                 ),
                               ),
-                            ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _addressMapUrlCtrl,
+                                keyboardType: TextInputType.url,
+                                style: TextStyle(color: c.textPrimary),
+                                decoration: const InputDecoration(
+                                  labelText:
+                                      'Google Карты / координаты (необязательно)',
+                                  hintText:
+                                      'https://maps.app.goo.gl/... или 37.95, 58.38',
+                                  prefixIcon: Icon(Icons.map_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: c.accentText,
+                                    side: BorderSide(
+                                      color: c.accent.withOpacity(0.6),
+                                    ),
+                                  ),
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () async {
+                                          final pickedUrl =
+                                              await Navigator.push<String>(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => MapPickerScreen(
+                                                initialMapUrl:
+                                                    _addressMapUrlCtrl.text
+                                                        .trim(),
+                                              ),
+                                            ),
+                                          );
+                                          if (pickedUrl != null &&
+                                              pickedUrl.trim().isNotEmpty &&
+                                              mounted) {
+                                            setState(() {
+                                              _addressMapUrlCtrl.text =
+                                                  pickedUrl.trim();
+                                            });
+                                          }
+                                        },
+                                  icon: const Icon(
+                                    Icons.add_location_alt_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Выбрать на карте',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 12),
                             TextField(
                               controller: _commentCtrl,

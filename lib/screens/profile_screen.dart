@@ -10,6 +10,7 @@ import '../login_screen.dart';
 import '../main.dart';
 import '../services/push_navigation_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/client_address_helper.dart';
 import '../utils/debt_helper.dart';
 import '../utils/loyalty_helper.dart';
 import '../utils/store_helper.dart';
@@ -31,6 +32,153 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   
+  // --- УПРАВЛЕНИЕ НЕСКОЛЬКИМИ АДРЕСАМИ КЛИЕНТА ---
+  Future<void> _addClientAddress(List<ClientAddress> currentList) async {
+    final added = await showClientAddressEditorDialog(
+      context: context,
+      title: 'Добавить адрес',
+    );
+    if (added == null || !mounted) return;
+
+    final updated = mergeClientAddressIntoList(
+      currentList,
+      address: added.address,
+      mapUrl: added.effectiveMapUrl,
+      overwriteExistingMapPoint: true,
+    );
+    try {
+      await saveClientAddressesList(
+        db: FirebaseFirestore.instance,
+        phone: widget.phone,
+        addresses: updated,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Адрес сохранён'),
+            backgroundColor: context.appColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Не удалось сохранить адрес: $e'),
+            backgroundColor: context.appColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _editClientAddress(
+    List<ClientAddress> currentList,
+    int index,
+  ) async {
+    if (index < 0 || index >= currentList.length) return;
+    final edited = await showClientAddressEditorDialog(
+      context: context,
+      initial: currentList[index],
+      title: 'Редактировать адрес',
+    );
+    if (edited == null || !mounted) return;
+
+    final updated = List<ClientAddress>.from(currentList);
+    updated[index] = edited;
+    try {
+      await saveClientAddressesList(
+        db: FirebaseFirestore.instance,
+        phone: widget.phone,
+        addresses: updated,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Адрес обновлён'),
+            backgroundColor: context.appColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Не удалось обновить адрес: $e'),
+            backgroundColor: context.appColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteClientAddress(
+    List<ClientAddress> currentList,
+    int index,
+  ) async {
+    if (index < 0 || index >= currentList.length) return;
+    final target = currentList[index];
+    final c = context.appColors;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Удалить адрес?',
+          style: AppTheme.displayStyle(
+            fontSize: 17.5,
+            color: c.textPrimary,
+          ),
+        ),
+        content: Text(
+          'Удалить «${target.displayText}» из сохранённых адресов?',
+          style: TextStyle(color: c.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: c.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    final updated = List<ClientAddress>.from(currentList)..removeAt(index);
+    try {
+      await saveClientAddressesList(
+        db: FirebaseFirestore.instance,
+        phone: widget.phone,
+        addresses: updated,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Адрес удалён'),
+            backgroundColor: context.appColors.warning,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Не удалось удалить адрес: $e'),
+            backgroundColor: context.appColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
   // --- РЕДАКТИРОВАНИЕ ИМЕНИ / НИКНЕЙМА (свободно в любой момент) ---
   Future<void> _showEditNameDialog(String currentName) async {
     final c = context.appColors;
@@ -1004,6 +1152,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         int cartridgeRefills = 0;
         String? gender;
         String? birthDate;
+        List<ClientAddress> clientAddresses = const [];
 
         if (snapshot.hasData && snapshot.data!.exists) {
           final data = snapshot.data!.data() as Map<String, dynamic>;
@@ -1014,6 +1163,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           cartridgeRefills = getClientRefills(data);
           gender = data['gender'] as String?;
           birthDate = data['birth_date'] as String?;
+          clientAddresses = parseClientAddresses(data);
         }
 
         final String avatarLetter =
@@ -1503,6 +1653,147 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: () => Navigator.push(
                   context,
                   buildAppPageRoute(BonusHistoryScreen(phone: widget.phone)),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // МОИ АДРЕСА (единая строка + «Найти на карте» + добавление/редактирование/удаление)
+              Card(
+                elevation: 0,
+                margin: EdgeInsets.zero,
+                color: c.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  side: BorderSide(color: c.border, width: 1),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: c.accent.withOpacity(0.11),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.location_on_outlined,
+                              color: c.accentText,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Мои адреса',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (clientAddresses.isEmpty)
+                        Text(
+                          'Сохранённых адресов пока нет. Добавьте адрес, чтобы быстро выбирать его при заказе.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
+                        )
+                      else
+                        ...List.generate(clientAddresses.length, (idx) {
+                          final addr = clientAddresses[idx];
+                          return Padding(
+                            padding: EdgeInsets.only(
+                              bottom: idx == clientAddresses.length - 1 ? 0 : 8,
+                            ),
+                            child: ClientAddressRow(
+                              item: addr,
+                              leading: const Icon(
+                                Icons.location_on,
+                                size: 18,
+                                color: Colors.redAccent,
+                              ),
+                              trailing: PopupMenuButton<String>(
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  Icons.more_vert_rounded,
+                                  size: 19,
+                                  color: c.textSecondary,
+                                ),
+                                onSelected: (action) {
+                                  if (action == 'edit') {
+                                    _editClientAddress(clientAddresses, idx);
+                                  } else if (action == 'delete') {
+                                    _deleteClientAddress(clientAddresses, idx);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  const PopupMenuItem(
+                                    value: 'edit',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.edit_outlined, size: 18),
+                                        SizedBox(width: 8),
+                                        Text('Редактировать'),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                          color: c.danger,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Удалить',
+                                          style: TextStyle(color: c.danger),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: c.accentText,
+                            side: BorderSide(color: c.accent.withOpacity(0.55)),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _addClientAddress(clientAddresses),
+                          icon: const Icon(
+                            Icons.add_location_alt_outlined,
+                            size: 17,
+                          ),
+                          label: const Text(
+                            '+ Добавить адрес',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 8),

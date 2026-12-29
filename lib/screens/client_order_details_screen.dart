@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_theme.dart';
+import '../utils/client_address_helper.dart';
 import '../utils/debt_helper.dart';
-import '../utils/map_url_helper.dart';
 import '../utils/store_helper.dart';
 import '../utils/warranty_helper.dart';
 import '../widgets/drive_media_widgets.dart';
@@ -960,45 +960,33 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           ),
                         ],
                         _buildClientStoreItemsBlock(data, isDark),
-                        if (address.isNotEmpty) ...[
+                        if (address.isNotEmpty || addressMapUrl.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               Icon(Icons.location_on_outlined,
-                                  size: 16, color: c.textSecondary),
+                                  size: 17, color: c.textSecondary),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  isFromStore ? 'Доставка: $address' : address,
+                                  address.isNotEmpty
+                                      ? (isFromStore
+                                          ? 'Доставка: $address'
+                                          : address)
+                                      : 'Точка на карте',
+                                  softWrap: true,
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: c.textSecondary,
                                   ),
                                 ),
                               ),
+                              if (addressMapUrl.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                FindOnMapButton(mapUrl: addressMapUrl),
+                              ],
                             ],
-                          ),
-                        ],
-                        if (addressMapUrl.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: c.accentText,
-                              side: BorderSide(
-                                color: c.accent.withOpacity(0.5),
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            onPressed: () =>
-                                launchExternalMapUrl(context, addressMapUrl),
-                            icon: const Icon(Icons.directions_outlined, size: 17),
-                            label: const Text(
-                              'Открыть на карте / Маршрут',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
                           ),
                         ],
                         if (driveFileId.isNotEmpty) ...[
