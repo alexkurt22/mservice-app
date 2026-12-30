@@ -497,17 +497,19 @@ class StatusBadge extends StatelessWidget {
           compact: compact,
         );
       case 'in_progress':
+      case 'В доставке':
+      case 'Выполняется':
         return StatusBadge(
-          label: isFromStore ? 'В доставке' : 'В работе',
+          label: isFromStore ? 'Выполняется' : 'В работе',
           tone: StatusBadgeTone.inProgress,
           icon: isFromStore
-              ? Icons.local_shipping_outlined
+              ? Icons.inventory_2_outlined
               : Icons.build_outlined,
           compact: compact,
         );
       case 'completed':
         return StatusBadge(
-          label: isFromStore ? 'Выдан' : 'Готово',
+          label: isFromStore ? 'Доставлен' : 'Готово',
           tone: StatusBadgeTone.success,
           icon: Icons.check_circle_outline_rounded,
           compact: compact,

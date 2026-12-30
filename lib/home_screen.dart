@@ -1498,6 +1498,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   'new',
                   'awaiting_approval',
                   'in_progress',
+                  'В доставке',
+                  'Выполняется',
                   'completed'
                 ]).snapshots(),
                 builder: (context, snapshot) {

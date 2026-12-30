@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../utils/client_address_helper.dart';
 import '../utils/loyalty_helper.dart';
+import '../utils/map_url_helper.dart';
 import '../utils/order_number_helper.dart';
 import '../utils/store_helper.dart';
 import '../utils/warranty_helper.dart';
@@ -49,6 +50,7 @@ class _CartScreenState extends State<CartScreen> {
   int _maxDiscountPercent = 100;
   List<ClientAddress> _savedAddresses = [];
   String? _selectedAddressId;
+  bool _noAddressSelected = false;
 
   @override
   void initState() {
@@ -149,11 +151,19 @@ class _CartScreenState extends State<CartScreen> {
           .where((a) => normalizeClientAddressText(a.address) == normAdded)
           .toList();
       if (match.isNotEmpty) selected = match.first;
+    } else if (added.hasMapPoint) {
+      final match = updated
+          .where((a) =>
+              a.address.trim().isEmpty &&
+              a.effectiveMapUrl == added.effectiveMapUrl)
+          .toList();
+      if (match.isNotEmpty) selected = match.first;
     }
 
     setState(() {
       _savedAddresses = updated;
       _selectedAddressId = selected.id;
+      _noAddressSelected = false;
       _addressCtrl.text = selected.address;
       _addressMapUrlCtrl.text = selected.effectiveMapUrl;
     });
@@ -253,18 +263,35 @@ class _CartScreenState extends State<CartScreen> {
 
     String address = _addressCtrl.text.trim();
     String addressMapUrl = _addressMapUrlCtrl.text.trim();
-    if (_savedAddresses.isNotEmpty) {
+    double? resolvedLat;
+    double? resolvedLng;
+    final bool noAddress = _noAddressSelected;
+
+    if (noAddress) {
+      address = '';
+      addressMapUrl = '';
+      resolvedLat = null;
+      resolvedLng = null;
+    } else if (_savedAddresses.isNotEmpty) {
       final matched = _savedAddresses
           .where((a) => a.id == _selectedAddressId)
           .toList();
       final sel = matched.isNotEmpty ? matched.first : _savedAddresses.first;
       address = sel.address.trim();
       addressMapUrl = sel.effectiveMapUrl;
+      resolvedLat = sel.resolvedLat;
+      resolvedLng = sel.resolvedLng;
+    } else if (addressMapUrl.isNotEmpty) {
+      final parsedCoords = parseMapCoordinates(addressMapUrl);
+      resolvedLat = parsedCoords?.lat;
+      resolvedLng = parsedCoords?.lng;
     }
-    if (address.isEmpty && addressMapUrl.isEmpty) {
+
+    if (!noAddress && address.isEmpty && addressMapUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Укажите адрес доставки или выберите точку на карте'),
+          content: Text(
+              'Укажите адрес доставки, выберите точку на карте или нажмите «Без адреса»'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -291,7 +318,9 @@ class _CartScreenState extends State<CartScreen> {
 
       double finalSubtotal = subtotal;
 
-      await db.runTransaction((tx) async {
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          await db.runTransaction((tx) async {
         // 1. Все чтения строго ДО любых записей (требование Firestore Transaction)
         final clientSnap = await tx.get(clientRef);
         final counterSnap = await tx.get(counterRef);
@@ -409,21 +438,25 @@ class _CartScreenState extends State<CartScreen> {
           });
         }
 
-        // 4. Сохраняем адрес доставки в `addresses` (с синхронизацией индекса 0)
+        // 4. Сохраняем адрес доставки в `addresses` (только если не выбрано «Без адреса»)
         // и сбрасываем статус брошенной корзины в профиле клиента
-        final mergedAddresses = mergeClientAddressIntoList(
-          parseClientAddresses(clientData),
-          address: address,
-          mapUrl: addressMapUrl,
-        );
+        final Map<String, dynamic> clientUpdatePayload = {
+          'cart_items_count': 0,
+          'cart_updated_at': null,
+          'cart_reminder_sent': false,
+        };
+        if (!noAddress && (address.isNotEmpty || addressMapUrl.isNotEmpty)) {
+          final mergedAddresses = mergeClientAddressIntoList(
+            parseClientAddresses(clientData),
+            address: address,
+            mapUrl: addressMapUrl,
+          );
+          clientUpdatePayload
+              .addAll(buildClientAddressesFirestorePayload(mergedAddresses));
+        }
         tx.set(
           clientRef,
-          {
-            ...buildClientAddressesFirestorePayload(mergedAddresses),
-            'cart_items_count': 0,
-            'cart_updated_at': null,
-            'cart_reminder_sent': false,
-          },
+          clientUpdatePayload,
           SetOptions(merge: true),
         );
 
@@ -449,8 +482,11 @@ class _CartScreenState extends State<CartScreen> {
           'is_from_store': true,
           'is_offline': false,
           'delivery_type': 'delivery',
-          if (address.isNotEmpty) 'address': address,
-          if (addressMapUrl.isNotEmpty) 'address_map_url': addressMapUrl,
+          'address': noAddress ? '' : address,
+          'address_map_url': noAddress ? '' : addressMapUrl,
+          'lat': noAddress ? null : resolvedLat,
+          'lng': noAddress ? null : resolvedLng,
+          'no_address': noAddress,
           if (comment.isNotEmpty) 'client_comment': comment,
           'store_items': freshOrderItems,
           'subtotal': freshSubtotal,
@@ -463,7 +499,18 @@ class _CartScreenState extends State<CartScreen> {
           'has_unread_update': false,
           'created_at': FieldValue.serverTimestamp(),
         });
-      });
+          }).timeout(const Duration(seconds: 15));
+          break;
+        } on FirebaseException catch (fe) {
+          final isTransient =
+              fe.code == 'unavailable' || fe.code == 'deadline-exceeded';
+          if (isTransient && attempt == 0) {
+            await Future.delayed(const Duration(milliseconds: 1500));
+            continue;
+          }
+          rethrow;
+        }
+      }
 
       final bool priceChanged = (finalSubtotal - subtotal).abs() > 0.009;
       storeCart.clear(syncRemote: false);
@@ -516,7 +563,10 @@ class _CartScreenState extends State<CartScreen> {
       if (mounted) {
         final String msg = e is _StoreCheckoutException
             ? e.message
-            : 'Не удалось оформить заказ: ${e.toString().replaceFirst('Exception: ', '')}';
+            : (e is FirebaseException &&
+                    (e.code == 'unavailable' || e.code == 'deadline-exceeded')
+                ? 'Не удалось связаться с сервером Firebase. Проверьте интернет-соединение и повторите попытку.'
+                : 'Не удалось оформить заказ: ${e.toString().replaceFirst('Exception: ', '')}');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(msg),
@@ -766,7 +816,7 @@ class _CartScreenState extends State<CartScreen> {
                             const SizedBox(height: 12),
                             if (_savedAddresses.isNotEmpty) ...[
                               ..._savedAddresses.map((addr) {
-                                final bool isSelected =
+                                final bool isSelected = !_noAddressSelected &&
                                     _selectedAddressId == addr.id;
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
@@ -787,6 +837,7 @@ class _CartScreenState extends State<CartScreen> {
                                         : () {
                                             setState(() {
                                               _selectedAddressId = addr.id;
+                                              _noAddressSelected = false;
                                               _addressCtrl.text = addr.address;
                                               _addressMapUrlCtrl.text =
                                                   addr.effectiveMapUrl;
@@ -795,33 +846,69 @@ class _CartScreenState extends State<CartScreen> {
                                   ),
                                 );
                               }),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: c.accentText,
-                                    side: BorderSide(
-                                      color: c.accent.withOpacity(0.6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: c.accentText,
+                                      side: BorderSide(
+                                        color: c.accent.withOpacity(0.6),
+                                      ),
+                                      visualDensity: VisualDensity.compact,
                                     ),
-                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _isSubmitting
+                                        ? null
+                                        : _addAndSelectAddress,
+                                    icon: const Icon(
+                                      Icons.add_location_alt_outlined,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      '+ Добавить адрес',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w600),
+                                    ),
                                   ),
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : _addAndSelectAddress,
-                                  icon: const Icon(
-                                    Icons.add_location_alt_outlined,
-                                    size: 17,
+                                  FilterChip(
+                                    label: const Text('Без адреса'),
+                                    selected: _noAddressSelected,
+                                    showCheckmark: false,
+                                    selectedColor: c.surfaceSubtle,
+                                    backgroundColor: c.surface,
+                                    side: BorderSide(
+                                      color: _noAddressSelected
+                                          ? c.accent
+                                          : c.border,
+                                    ),
+                                    labelStyle: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _noAddressSelected
+                                          ? c.accentText
+                                          : c.textSecondary,
+                                    ),
+                                    onSelected: _isSubmitting
+                                        ? null
+                                        : (val) {
+                                            setState(() {
+                                              _noAddressSelected = val;
+                                              if (!val &&
+                                                  _selectedAddressId == null &&
+                                                  _savedAddresses.isNotEmpty) {
+                                                _selectedAddressId =
+                                                    _savedAddresses.first.id;
+                                              }
+                                            });
+                                          },
                                   ),
-                                  label: const Text(
-                                    '+ Добавить адрес',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.w600),
-                                  ),
-                                ),
+                                ],
                               ),
                             ] else ...[
                               TextField(
                                 controller: _addressCtrl,
+                                enabled: !_isSubmitting && !_noAddressSelected,
                                 style: TextStyle(color: c.textPrimary),
                                 decoration: const InputDecoration(
                                   labelText: 'Адрес доставки',
@@ -831,6 +918,7 @@ class _CartScreenState extends State<CartScreen> {
                               const SizedBox(height: 12),
                               TextField(
                                 controller: _addressMapUrlCtrl,
+                                enabled: !_isSubmitting && !_noAddressSelected,
                                 keyboardType: TextInputType.url,
                                 style: TextStyle(color: c.textPrimary),
                                 decoration: const InputDecoration(
@@ -842,48 +930,76 @@ class _CartScreenState extends State<CartScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: c.accentText,
-                                    side: BorderSide(
-                                      color: c.accent.withOpacity(0.6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: c.accentText,
+                                      side: BorderSide(
+                                        color: c.accent.withOpacity(0.6),
+                                      ),
+                                    ),
+                                    onPressed: _isSubmitting
+                                        ? null
+                                        : () async {
+                                            final pickedUrl =
+                                                await Navigator.push<String>(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => MapPickerScreen(
+                                                  initialMapUrl:
+                                                      _addressMapUrlCtrl.text
+                                                          .trim(),
+                                                ),
+                                              ),
+                                            );
+                                            if (pickedUrl != null &&
+                                                pickedUrl.trim().isNotEmpty &&
+                                                mounted) {
+                                              setState(() {
+                                                _noAddressSelected = false;
+                                                _addressMapUrlCtrl.text =
+                                                    pickedUrl.trim();
+                                              });
+                                            }
+                                          },
+                                    icon: const Icon(
+                                      Icons.add_location_alt_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Выбрать на карте',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w600),
                                     ),
                                   ),
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () async {
-                                          final pickedUrl =
-                                              await Navigator.push<String>(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) => MapPickerScreen(
-                                                initialMapUrl:
-                                                    _addressMapUrlCtrl.text
-                                                        .trim(),
-                                              ),
-                                            ),
-                                          );
-                                          if (pickedUrl != null &&
-                                              pickedUrl.trim().isNotEmpty &&
-                                              mounted) {
-                                            setState(() {
-                                              _addressMapUrlCtrl.text =
-                                                  pickedUrl.trim();
-                                            });
-                                          }
-                                        },
-                                  icon: const Icon(
-                                    Icons.add_location_alt_outlined,
-                                    size: 18,
+                                  FilterChip(
+                                    label: const Text('Без адреса'),
+                                    selected: _noAddressSelected,
+                                    showCheckmark: false,
+                                    selectedColor: c.surfaceSubtle,
+                                    backgroundColor: c.surface,
+                                    side: BorderSide(
+                                      color: _noAddressSelected
+                                          ? c.accent
+                                          : c.border,
+                                    ),
+                                    labelStyle: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _noAddressSelected
+                                          ? c.accentText
+                                          : c.textSecondary,
+                                    ),
+                                    onSelected: _isSubmitting
+                                        ? null
+                                        : (val) => setState(
+                                            () => _noAddressSelected = val),
                                   ),
-                                  label: const Text(
-                                    'Выбрать на карте',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.w600),
-                                  ),
-                                ),
+                                ],
                               ),
                             ],
                             const SizedBox(height: 12),

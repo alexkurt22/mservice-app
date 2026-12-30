@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 import '../services/media_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/client_address_helper.dart';
+import '../utils/loyalty_helper.dart';
+import '../utils/map_url_helper.dart';
 import '../utils/order_number_helper.dart';
 import '../widgets/brand_widgets.dart';
 import 'map_picker_screen.dart';
@@ -138,8 +140,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   Future<void> _loadSavedAddress() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final phone = (prefs.getString('phone') ?? '').trim();
-      if (phone.isEmpty) return;
+      final rawPhone = (prefs.getString('phone') ?? '').trim();
+      if (rawPhone.isEmpty) return;
+      final phone = normalizeTmPhone(rawPhone) ?? rawPhone;
 
       final doc = await FirebaseFirestore.instance
           .collection('clients')
@@ -181,6 +184,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     if (normAdded.isNotEmpty) {
       final match = updated
           .where((a) => normalizeClientAddressText(a.address) == normAdded)
+          .toList();
+      if (match.isNotEmpty) selected = match.first;
+    } else if (added.hasMapPoint) {
+      final match = updated
+          .where((a) =>
+              a.address.trim().isEmpty &&
+              a.effectiveMapUrl == added.effectiveMapUrl)
           .toList();
       if (match.isNotEmpty) selected = match.first;
     }
@@ -323,15 +333,25 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final phone = prefs.getString('phone') ?? 'Неизвестный номер';
+      final rawPhone = (prefs.getString('phone') ?? '').trim();
+      final phone = rawPhone.isNotEmpty
+          ? (normalizeTmPhone(rawPhone) ?? rawPhone)
+          : 'Неизвестный номер';
       final clientName =
           prefs.getString('client_name') ?? 'Неизвестный пользователь';
       String address = _addressController.text.trim();
       String addressMapUrl = _addressMapUrlController.text.trim();
+      double? resolvedLat;
+      double? resolvedLng;
+      bool noAddress = false;
+
       if (_savedAddresses.isNotEmpty) {
         if (_noAddressSelected) {
+          noAddress = true;
           address = '';
           addressMapUrl = '';
+          resolvedLat = null;
+          resolvedLng = null;
         } else {
           final matched = _savedAddresses
               .where((a) => a.id == _selectedAddressId)
@@ -339,8 +359,24 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           final sel = matched.isNotEmpty ? matched.first : _savedAddresses.first;
           address = sel.address.trim();
           addressMapUrl = sel.effectiveMapUrl;
+          resolvedLat = sel.resolvedLat;
+          resolvedLng = sel.resolvedLng;
+          noAddress = address.isEmpty && addressMapUrl.isEmpty;
+        }
+      } else {
+        if (_noAddressSelected || (address.isEmpty && addressMapUrl.isEmpty)) {
+          noAddress = true;
+          address = '';
+          addressMapUrl = '';
+          resolvedLat = null;
+          resolvedLng = null;
+        } else if (addressMapUrl.isNotEmpty) {
+          final parsedCoords = parseMapCoordinates(addressMapUrl);
+          resolvedLat = parsedCoords?.lat;
+          resolvedLng = parsedCoords?.lng;
         }
       }
+
       final String fallbackCat = _defaultCategoryName.trim().isNotEmpty
           ? _defaultCategoryName.trim()
           : 'Общая заявка';
@@ -358,8 +394,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final Map<String, dynamic> orderData = {
         'client_name': clientName,
         'phone': phone,
-        if (address.isNotEmpty) 'address': address,
-        if (addressMapUrl.isNotEmpty) 'address_map_url': addressMapUrl,
+        'address': noAddress ? '' : address,
+        'address_map_url': noAddress ? '' : addressMapUrl,
+        'lat': noAddress ? null : resolvedLat,
+        'lng': noAddress ? null : resolvedLng,
+        'no_address': noAddress,
         'category': effectiveCategory,
         'device_type': effectiveDeviceType,
         'problem': problemText,
@@ -391,44 +430,90 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       final counterRef = db.collection('settings').doc('counters');
       final int existingOrdersCount = await countExistingOrders(db);
 
-      await db.runTransaction((tx) async {
-        final counterSnap = await tx.get(counterRef);
-        final int nextOrderNumber = computeNextOrderNumber(
-          counterSnap.data(),
-          existingOrdersCount,
-        );
-        final String docNumber =
-            formatOrderDocNumber(nextOrderNumber, DateTime.now());
+      // Пробуем создать заказ в транзакции (для сквозного doc_number).
+      // При временной недоступности gRPC без VPN (unavailable / deadline-exceeded)
+      // делаем 1 повтор и безопасный fallback на обычную запись orderRef.set(),
+      // которая работает через офлайн-очередь Firestore и не срывает заявку клиента.
+      bool createdViaTransaction = false;
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          await db.runTransaction((tx) async {
+            final counterSnap = await tx.get(counterRef);
+            final int nextOrderNumber = computeNextOrderNumber(
+              counterSnap.data(),
+              existingOrdersCount,
+            );
+            final String docNumber =
+                formatOrderDocNumber(nextOrderNumber, DateTime.now());
 
-        tx.set(
-          counterRef,
-          {
-            'order_seq': nextOrderNumber,
-            'updated_at': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-        tx.set(orderRef, {
-          ...orderData,
-          'order_number': nextOrderNumber,
-          'doc_number': docNumber,
-        });
-      });
+            tx.set(
+              counterRef,
+              {
+                'order_seq': nextOrderNumber,
+                'updated_at': FieldValue.serverTimestamp(),
+              },
+              SetOptions(merge: true),
+            );
+            tx.set(orderRef, {
+              ...orderData,
+              'order_number': nextOrderNumber,
+              'doc_number': docNumber,
+            });
+          }).timeout(const Duration(seconds: 12));
+          createdViaTransaction = true;
+          break;
+        } on FirebaseException catch (fe) {
+          final isTransient =
+              fe.code == 'unavailable' || fe.code == 'deadline-exceeded';
+          if (isTransient && attempt == 0) {
+            await Future.delayed(const Duration(milliseconds: 1500));
+            continue;
+          }
+          if (isTransient) {
+            debugPrint(
+                'CreateOrder transaction fallback (code=${fe.code}): saving order directly');
+            await orderRef.set(orderData);
+            createdViaTransaction = true;
+            break;
+          }
+          rethrow;
+        } catch (e) {
+          if (attempt == 0 && e.toString().contains('TimeoutException')) {
+            await Future.delayed(const Duration(milliseconds: 1200));
+            continue;
+          }
+          if (e.toString().contains('TimeoutException')) {
+            await orderRef.set(orderData);
+            createdViaTransaction = true;
+            break;
+          }
+          rethrow;
+        }
+      }
 
-      // Если у клиента ещё не было сохранённых адресов, но он указал новый при заявке — сохраняем в `addresses`
-      if (phone.startsWith('+993') &&
+      if (!createdViaTransaction) {
+        await orderRef.set(orderData);
+      }
+
+      // Неблокирующее автосохранение нового адреса в профиль клиента (не срывает заявку при сбое сети)
+      if (!noAddress &&
+          phone.startsWith('+993') &&
           _savedAddresses.isEmpty &&
           (address.isNotEmpty || addressMapUrl.isNotEmpty)) {
-        final updated = mergeClientAddressIntoList(
-          _savedAddresses,
-          address: address,
-          mapUrl: addressMapUrl,
-        );
-        await saveClientAddressesList(
-          db: FirebaseFirestore.instance,
-          phone: phone,
-          addresses: updated,
-        );
+        try {
+          final updated = mergeClientAddressIntoList(
+            _savedAddresses,
+            address: address,
+            mapUrl: addressMapUrl,
+          );
+          await saveClientAddressesList(
+            db: FirebaseFirestore.instance,
+            phone: phone,
+            addresses: updated,
+          ).timeout(const Duration(seconds: 6));
+        } catch (e) {
+          debugPrint('Не удалось автосохранить адрес в профиль: $e');
+        }
       }
 
       // Загружаем фото поломки на Google Диск в папку orders
@@ -464,9 +549,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       }
     } catch (e) {
       if (mounted) {
+        String errText = 'Ошибка отправки: $e';
+        if (e is FirebaseException &&
+            (e.code == 'unavailable' || e.code == 'deadline-exceeded')) {
+          errText =
+              'Не удалось связаться с сервером Firebase. Проверьте интернет-соединение и повторите попытку.';
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Ошибка отправки: $e'),
+            content: Text(errText),
             backgroundColor: Colors.red,
           ),
         );

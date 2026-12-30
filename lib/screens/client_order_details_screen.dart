@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_theme.dart';
 import '../utils/client_address_helper.dart';
 import '../utils/debt_helper.dart';
+import '../utils/map_url_helper.dart';
 import '../utils/store_helper.dart';
 import '../utils/warranty_helper.dart';
 import '../widgets/drive_media_widgets.dart';
@@ -829,12 +830,31 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                   : widget.data;
 
           final status = data['status'] ?? 'unknown';
+          final bool isInProgressStatus = status == 'in_progress' ||
+              status == 'В доставке' ||
+              status == 'Выполняется';
           final bool isFromStore = data['is_from_store'] == true;
           final bool isJustDelayed = data['is_just_delayed'] == true;
           final double debtAmount = getOrderDebt(data);
-          final String address = (data['address'] ?? '').toString().trim();
-          final String addressMapUrl =
-              (data['address_map_url'] ?? '').toString().trim();
+          final bool isNoAddress = data['no_address'] == true;
+          final String address =
+              isNoAddress ? '' : (data['address'] ?? '').toString().trim();
+          String addressMapUrl = isNoAddress
+              ? ''
+              : (data['address_map_url'] ?? '').toString().trim();
+          if (!isNoAddress && addressMapUrl.isEmpty) {
+            final rawLat = data['lat'];
+            final rawLng = data['lng'];
+            final double? lat = rawLat is num
+                ? rawLat.toDouble()
+                : double.tryParse((rawLat ?? '').toString());
+            final double? lng = rawLng is num
+                ? rawLng.toDouble()
+                : double.tryParse((rawLng ?? '').toString());
+            if (lat != null && lng != null) {
+              addressMapUrl = buildGoogleMapsPointUrl(lat, lng);
+            }
+          }
           final String driveFileId =
               (data['drive_file_id'] ?? '').toString().trim();
           final String mediaStatus = (data['media_status'] ?? '').toString();
@@ -962,29 +982,40 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         _buildClientStoreItemsBlock(data, isDark),
                         if (address.isNotEmpty || addressMapUrl.isNotEmpty) ...[
                           const SizedBox(height: 12),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.location_on_outlined,
-                                  size: 17, color: c.textSecondary),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  address.isNotEmpty
-                                      ? (isFromStore
-                                          ? 'Доставка: $address'
-                                          : address)
-                                      : 'Точка на карте',
-                                  softWrap: true,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: c.textSecondary,
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Icon(Icons.location_on_outlined,
+                                        size: 17, color: c.textSecondary),
                                   ),
-                                ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      address.isNotEmpty
+                                          ? (isFromStore
+                                              ? 'Доставка: $address'
+                                              : address)
+                                          : 'Точка на карте',
+                                      softWrap: true,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               if (addressMapUrl.isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                FindOnMapButton(mapUrl: addressMapUrl),
+                                const SizedBox(height: 6),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 23),
+                                  child: FindOnMapButton(mapUrl: addressMapUrl),
+                                ),
                               ],
                             ],
                           ),
@@ -1326,8 +1357,8 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                 ],
 
                 // 4. БЛОК В РАБОТЕ И ЗАВЕРШЕНО
-                if (status == 'in_progress' || status == 'completed') ...[
-                  if (status == 'in_progress')
+                if (isInProgressStatus || status == 'completed') ...[
+                  if (isInProgressStatus)
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -1340,7 +1371,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                         children: [
                           Icon(
                             isFromStore
-                                ? Icons.local_shipping_outlined
+                                ? Icons.inventory_2_outlined
                                 : Icons.handyman_rounded,
                             color: c.accentText,
                           ),
@@ -1348,7 +1379,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           Expanded(
                             child: Text(
                               isFromStore
-                                  ? 'Заказ собирается / передан в доставку.'
+                                  ? 'Заказ принят и выполняется.'
                                   : 'Мастер уже приступил к ремонту вашего устройства.',
                               style: TextStyle(
                                 color: c.accentText,

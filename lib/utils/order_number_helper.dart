@@ -13,17 +13,18 @@ String formatOrderDocNumber(int orderNumber, DateTime date) {
 
 /// Возвращает общее число заказов в коллекции `orders` (0 составных индексов),
 /// чтобы `settings/counters.order_seq` всегда был >= числу существующих заказов.
+/// Защищено коротким таймаутом (без полного скачивания всей коллекции orders),
+/// чтобы на нестабильной сети без VPN не блокировать отправку заказа.
 Future<int> countExistingOrders(FirebaseFirestore db) async {
   try {
-    final agg = await db.collection('orders').count().get();
+    final agg = await db
+        .collection('orders')
+        .count()
+        .get()
+        .timeout(const Duration(seconds: 4));
     return agg.count ?? 0;
   } catch (_) {
-    try {
-      final snap = await db.collection('orders').get();
-      return snap.docs.length;
-    } catch (_) {
-      return 0;
-    }
+    return 0;
   }
 }
 

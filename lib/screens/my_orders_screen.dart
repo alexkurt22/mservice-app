@@ -64,10 +64,12 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
             'text': 'Ждёт подтверждения',
           };
         case 'in_progress':
+        case 'В доставке':
+        case 'Выполняется':
           return {
             'color': c.accentText,
-            'icon': Icons.local_shipping_outlined,
-            'text': 'В доставке',
+            'icon': Icons.inventory_2_outlined,
+            'text': 'Выполняется',
           };
         case 'completed':
           return {
