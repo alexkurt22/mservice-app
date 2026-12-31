@@ -1,23 +1,21 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:intl/intl.dart';
 
 import 'login_screen.dart';
-import 'screens/my_orders_screen.dart';
-import 'screens/create_order_screen.dart';
-import 'screens/profile_screen.dart';
-import 'screens/notifications_screen.dart';
-import 'screens/store_screen.dart';
-import 'screens/reviews_screen.dart';
-import 'screens/about_screen.dart';
+import 'main.dart';
+import 'screens/bonuses_screen.dart';
+import 'screens/client_order_details_screen.dart';
 import 'screens/contacts_screen.dart';
-import 'screens/faq_screen.dart';
+import 'screens/content_feed_screen.dart';
+import 'screens/create_order_screen.dart';
+import 'screens/my_orders_screen.dart';
+import 'screens/profile_screen.dart';
+import 'screens/reviews_screen.dart';
+import 'screens/store_screen.dart';
 import 'screens/support_chat_screen.dart';
 import 'services/push_navigation_service.dart';
 import 'theme/app_theme.dart';
@@ -25,9 +23,31 @@ import 'utils/debt_helper.dart';
 import 'utils/loyalty_helper.dart';
 import 'utils/store_helper.dart';
 import 'widgets/brand_widgets.dart';
-import 'widgets/drive_media_widgets.dart';
+import 'widgets/responsive_layout.dart';
 
-const String CURRENT_APP_VERSION = "1.0.0";
+const String CURRENT_APP_VERSION = '1.0.0';
+
+class _HomeTileSpec {
+  final String title;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+  final int redBadgeCount;
+  final int accentPillCount;
+  final String? subtitle;
+  final double? liveRating;
+
+  const _HomeTileSpec({
+    required this.title,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+    this.redBadgeCount = 0,
+    this.accentPillCount = 0,
+    this.subtitle,
+    this.liveRating,
+  });
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -37,33 +57,84 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _currentIndex = 0;
+  static const String _kLastSeenOrdersAt = 'last_seen_orders_at';
+  static const String _kLastSeenBonusesAt = 'last_seen_bonuses_at';
+  static const String _kLastSeenRefillsCount = 'last_seen_refills_count';
+  static const String _kLastSeenPromosAt = 'last_seen_promos_at';
+  static const String _kLastSeenContestsAt = 'last_seen_contests_at';
+  static const String _kLastSeenReviewsAt = 'last_seen_reviews_at';
+  static const String _kSeenApprovedReviewIds = 'seen_approved_review_ids';
+
+  static const Set<String> _activeOrderStatuses = {
+    'new',
+    'awaiting_approval',
+    'in_progress',
+    'В доставке',
+    'Выполняется',
+  };
+
   String? _phone;
   String? _clientName;
   bool _isLoading = true;
+  int _maxDiscountPercentUI = 100;
+
+  // Подписки Firestore (все строго однопольные / без новых составных индексов)
   StreamSubscription<DocumentSnapshot>? _userSubscription;
   StreamSubscription<QuerySnapshot>? _chatRoomsSub;
-  Stream<QuerySnapshot>? _unreadOrdersStream;
-  Stream<QuerySnapshot>? _notificationsStream;
-  late final Stream<QuerySnapshot> _newsFeedStream;
+  StreamSubscription<QuerySnapshot>? _ordersSub;
+  StreamSubscription<QuerySnapshot>? _bonusHistorySub;
+  StreamSubscription<QuerySnapshot>? _newsFeedSub;
+  StreamSubscription<QuerySnapshot>? _reviewsSub;
+
+  // Кэш последних снимков для пересчёта живых бейджей без лишних запросов
+  List<QueryDocumentSnapshot> _orderDocs = const [];
+  List<QueryDocumentSnapshot> _bonusHistoryDocs = const [];
+  List<QueryDocumentSnapshot> _newsFeedDocs = const [];
+  List<QueryDocumentSnapshot> _reviewDocs = const [];
+
+  int _currentRefillsCount = 0;
+
+  // Отметки просмотра в SharedPreferences (0 лишних записей в Firestore)
+  int _lastSeenOrdersAt = 0;
+  int _lastSeenBonusesAt = 0;
+  int _lastSeenRefillsCount = -1;
+  int _lastSeenPromosAt = 0;
+  int _lastSeenContestsAt = 0;
+  int _lastSeenReviewsAt = 0;
+  Set<String> _seenApprovedReviewIds = <String>{};
+  bool _needsSeedReviewIds = false;
+
+  // Живые счётчики красных бейджей и рейтинга
+  int _unreadOrdersCount = 0;
+  int _unreadBonusesCount = 0;
+  int _unreadPromosCount = 0;
+  int _unreadContestsCount = 0;
   int _unreadChatCount = 0;
-  int _maxDiscountPercentUI = 100;
+  int _unreadReviewsCount = 0;
+  double? _averageApprovedRating;
 
   @override
   void initState() {
     super.initState();
-    _newsFeedStream =
-        FirebaseFirestore.instance.collection('news_feed').snapshots();
-    _loadUserData();
-    _checkForUpdates();
-    _fetchLoyaltyConfig();
+    _initHome();
   }
 
   @override
   void dispose() {
     _userSubscription?.cancel();
     _chatRoomsSub?.cancel();
+    _ordersSub?.cancel();
+    _bonusHistorySub?.cancel();
+    _newsFeedSub?.cancel();
+    _reviewsSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _initHome() async {
+    await _loadUserData();
+    _startGlobalStreams();
+    _checkForUpdates();
+    _fetchLoyaltyConfig();
   }
 
   Future<void> _fetchLoyaltyConfig() async {
@@ -76,7 +147,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _addBonusHistory(
-      String phone, int amount, String description) async {
+    String phone,
+    int amount,
+    String description,
+  ) async {
     await FirebaseFirestore.instance
         .collection('clients')
         .doc(phone)
@@ -104,7 +178,9 @@ class _HomeScreenState extends State<HomeScreen> {
             latestVersion != CURRENT_APP_VERSION &&
             downloadUrl != null &&
             downloadUrl.isNotEmpty) {
-          _showUpdateDialog(downloadUrl, forceUpdate);
+          if (mounted) {
+            _showUpdateDialog(downloadUrl, forceUpdate);
+          }
         }
       }
     } catch (_) {}
@@ -155,33 +231,54 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    Future<int> readOrInitTs(String key) async {
+      final existing = prefs.getInt(key);
+      if (existing != null) return existing;
+      await prefs.setInt(key, nowMs);
+      return nowMs;
+    }
+
+    final int seenOrders = await readOrInitTs(_kLastSeenOrdersAt);
+    final int seenBonuses = await readOrInitTs(_kLastSeenBonusesAt);
+    final int seenPromos = await readOrInitTs(_kLastSeenPromosAt);
+    final int seenContests = await readOrInitTs(_kLastSeenContestsAt);
+    final int? rawSeenReviews = prefs.getInt(_kLastSeenReviewsAt);
+    final int seenReviews;
+    if (rawSeenReviews == null) {
+      await prefs.setInt(_kLastSeenReviewsAt, nowMs);
+      seenReviews = nowMs;
+      _needsSeedReviewIds = true;
+    } else {
+      seenReviews = rawSeenReviews;
+    }
+    final List<String> savedReviewIds =
+        prefs.getStringList(_kSeenApprovedReviewIds) ?? const <String>[];
+    final int savedRefills = prefs.getInt(_kLastSeenRefillsCount) ?? -1;
+
     final rawPhone = prefs.getString('phone');
     final trimmedPhone = rawPhone?.trim();
     final loadedPhone = (trimmedPhone != null && trimmedPhone.isNotEmpty)
         ? (normalizeTmPhone(trimmedPhone) ?? trimmedPhone)
         : null;
+
+    if (!mounted) return;
     setState(() {
       _phone = loadedPhone;
       _clientName = prefs.getString('client_name');
-      _unreadOrdersStream = loadedPhone != null
-          ? FirebaseFirestore.instance
-              .collection('orders')
-              .where('phone', isEqualTo: loadedPhone)
-              .where('has_unread_update', isEqualTo: true)
-              .snapshots()
-          : null;
-      _notificationsStream = loadedPhone != null
-          ? FirebaseFirestore.instance
-              .collection('clients')
-              .doc(loadedPhone)
-              .collection('notifications')
-              .snapshots()
-          : null;
+      _lastSeenOrdersAt = seenOrders;
+      _lastSeenBonusesAt = seenBonuses;
+      _lastSeenRefillsCount = savedRefills;
+      _lastSeenPromosAt = seenPromos;
+      _lastSeenContestsAt = seenContests;
+      _lastSeenReviewsAt = seenReviews;
+      _seenApprovedReviewIds = savedReviewIds.toSet();
       _isLoading = false;
     });
 
     if (_phone != null) {
-      _startUnreadChatListener(_phone!);
+      _startUserStreams(_phone!);
       _setupPushNotifications();
       _listenToBanHammer();
       _checkAndInitClientDoc();
@@ -195,12 +292,43 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _startUnreadChatListener(String phone) {
-    _chatRoomsSub?.cancel();
+  void _startGlobalStreams() {
+    final db = FirebaseFirestore.instance;
+
+    _newsFeedSub?.cancel();
+    _newsFeedSub = db.collection('news_feed').snapshots().listen((snap) {
+      _newsFeedDocs = snap.docs;
+      _recomputeFeedBadges();
+    }, onError: (_) {});
+
+    _reviewsSub?.cancel();
+    _reviewsSub = db.collection('reviews').snapshots().listen((snap) async {
+      _reviewDocs = snap.docs;
+      if (_needsSeedReviewIds) {
+        _needsSeedReviewIds = false;
+        final approvedIds = _extractApprovedReviewIds(_reviewDocs);
+        _seenApprovedReviewIds = approvedIds;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(
+            _kSeenApprovedReviewIds,
+            approvedIds.take(500).toList(),
+          );
+        } catch (_) {}
+      }
+      _recomputeReviewsState();
+    }, onError: (_) {});
+  }
+
+  void _startUserStreams(String phone) {
+    final db = FirebaseFirestore.instance;
     final myNorm = normalizeTmPhone(phone) ?? phone.trim();
-    _chatRoomsSub = FirebaseFirestore.instance
+
+    // 1. Чат поддержки (непрочитанные входящие)
+    _chatRoomsSub?.cancel();
+    _chatRoomsSub = db
         .collection('chat_rooms')
-        .where('participants', arrayContains: phone)
+        .where('participants', arrayContains: myNorm)
         .snapshots()
         .listen((snap) {
       int unread = 0;
@@ -217,6 +345,234 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() => _unreadChatCount = unread);
       }
     }, onError: (_) {});
+
+    // 2. Заказы клиента (активный блок + долги + отзыв после завершения + бейдж «Заказы»)
+    _ordersSub?.cancel();
+    _ordersSub = db
+        .collection('orders')
+        .where('phone', isEqualTo: myNorm)
+        .snapshots()
+        .listen((snap) {
+      _orderDocs = snap.docs;
+      _recomputeOrdersBadge();
+    }, onError: (_) {});
+
+    // 3. История бонусов клиента (бейдж «Бонусы»)
+    _bonusHistorySub?.cancel();
+    _bonusHistorySub = db
+        .collection('clients')
+        .doc(myNorm)
+        .collection('bonus_history')
+        .orderBy('created_at', descending: true)
+        .snapshots()
+        .listen((snap) {
+      _bonusHistoryDocs = snap.docs;
+      _recomputeBonusesBadge();
+    }, onError: (_) {});
+  }
+
+  int _tsMs(dynamic value) {
+    if (value is Timestamp) return value.millisecondsSinceEpoch;
+    return 0;
+  }
+
+  int _latestOrderEventMs(Map<String, dynamic> data) {
+    int latest = 0;
+    for (final key in const [
+      'completed_at',
+      'updated_at',
+      'canceled_at',
+      'last_debt_payment_at',
+      'created_at',
+    ]) {
+      final ms = _tsMs(data[key]);
+      if (ms > latest) latest = ms;
+    }
+    return latest;
+  }
+
+  void _recomputeOrdersBadge() {
+    int count = 0;
+    for (final doc in _orderDocs) {
+      final d = doc.data() as Map<String, dynamic>? ?? const {};
+      if (d['is_just_delayed'] == true) continue;
+      final status = (d['status'] ?? '').toString().trim();
+      final bool hasUnreadFlag = d['has_unread_update'] == true;
+      final int eventMs = _latestOrderEventMs(d);
+      final int updatedMs = _tsMs(d['updated_at']);
+      final int completedMs = _tsMs(d['completed_at']);
+      final int canceledMs = _tsMs(d['canceled_at']);
+
+      final bool isUpdatedAfterSeen = hasUnreadFlag ||
+          (status == 'completed' &&
+              math.max(completedMs, eventMs) > _lastSeenOrdersAt) ||
+          (status == 'canceled' &&
+              math.max(canceledMs, eventMs) > _lastSeenOrdersAt) ||
+          (status == 'awaiting_approval' && eventMs > _lastSeenOrdersAt) ||
+          (updatedMs > _lastSeenOrdersAt);
+
+      if (isUpdatedAfterSeen) {
+        count++;
+      }
+    }
+    if (mounted) {
+      setState(() => _unreadOrdersCount = count);
+    }
+  }
+
+  void _recomputeBonusesBadge() {
+    int historyNew = 0;
+    for (final doc in _bonusHistoryDocs) {
+      final d = doc.data() as Map<String, dynamic>? ?? const {};
+      final ms = _tsMs(d['created_at']);
+      if (ms > _lastSeenBonusesAt) {
+        historyNew++;
+      }
+    }
+    final int refillsDelta = _lastSeenRefillsCount >= 0
+        ? math.max(0, _currentRefillsCount - _lastSeenRefillsCount)
+        : 0;
+    final int total = historyNew + refillsDelta;
+    if (mounted && total != _unreadBonusesCount) {
+      setState(() => _unreadBonusesCount = total);
+    }
+  }
+
+  void _recomputeFeedBadges() {
+    int newPromos = 0;
+    int newContests = 0;
+    for (final doc in _newsFeedDocs) {
+      final d = doc.data() as Map<String, dynamic>? ?? const {};
+      if (d['is_active'] == false) continue;
+      final category = resolveContentFeedCategory(d['type']);
+      final int ms = math.max(_tsMs(d['created_at']), _tsMs(d['updated_at']));
+      if (category == ContentFeedCategory.promos && ms > _lastSeenPromosAt) {
+        newPromos++;
+      } else if (category == ContentFeedCategory.contests &&
+          ms > _lastSeenContestsAt) {
+        newContests++;
+      }
+    }
+    if (mounted &&
+        (newPromos != _unreadPromosCount ||
+            newContests != _unreadContestsCount)) {
+      setState(() {
+        _unreadPromosCount = newPromos;
+        _unreadContestsCount = newContests;
+      });
+    }
+  }
+
+  Set<String> _extractApprovedReviewIds(List<QueryDocumentSnapshot> docs) {
+    final ids = <String>{};
+    for (final doc in docs) {
+      final d = doc.data() as Map<String, dynamic>? ?? const {};
+      if (d['is_approved'] == true) {
+        ids.add(doc.id);
+      }
+    }
+    return ids;
+  }
+
+  void _recomputeReviewsState() {
+    int approvedCount = 0;
+    int ratingSum = 0;
+    int newApproved = 0;
+
+    for (final doc in _reviewDocs) {
+      final d = doc.data() as Map<String, dynamic>? ?? const {};
+      // Строго только прошедшие модерацию отзывы (неодобренные в рейтинг и бейдж не попадают)
+      if (d['is_approved'] != true) continue;
+
+      approvedCount++;
+      final int r = ((d['rating'] ?? 5) as num).toInt().clamp(1, 5);
+      ratingSum += r;
+
+      final int ms = math.max(
+        _tsMs(d['created_at']),
+        math.max(_tsMs(d['approved_at']), _tsMs(d['updated_at'])),
+      );
+      final bool isNewByTime = ms > _lastSeenReviewsAt;
+      final bool isNewById = !_seenApprovedReviewIds.contains(doc.id);
+      if (isNewByTime || isNewById) {
+        newApproved++;
+      }
+    }
+
+    final double? avg = approvedCount > 0 ? ratingSum / approvedCount : null;
+    if (mounted) {
+      setState(() {
+        _averageApprovedRating = avg;
+        _unreadReviewsCount = newApproved;
+      });
+    }
+  }
+
+  Future<void> _markOrdersSeen() async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastSeenOrdersAt = nowMs;
+    _recomputeOrdersBadge();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kLastSeenOrdersAt, nowMs);
+    } catch (_) {}
+  }
+
+  Future<void> _markBonusesSeen() async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastSeenBonusesAt = nowMs;
+    _lastSeenRefillsCount = _currentRefillsCount;
+    _recomputeBonusesBadge();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kLastSeenBonusesAt, nowMs);
+      await prefs.setInt(_kLastSeenRefillsCount, _currentRefillsCount);
+    } catch (_) {}
+  }
+
+  Future<void> _markPromosSeen() async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastSeenPromosAt = nowMs;
+    _recomputeFeedBadges();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kLastSeenPromosAt, nowMs);
+    } catch (_) {}
+  }
+
+  Future<void> _markContestsSeen() async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastSeenContestsAt = nowMs;
+    _recomputeFeedBadges();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kLastSeenContestsAt, nowMs);
+    } catch (_) {}
+  }
+
+  Future<void> _markReviewsSeen() async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final approvedIds = _extractApprovedReviewIds(_reviewDocs);
+    _lastSeenReviewsAt = nowMs;
+    _seenApprovedReviewIds = approvedIds;
+    _recomputeReviewsState();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kLastSeenReviewsAt, nowMs);
+      await prefs.setStringList(
+        _kSeenApprovedReviewIds,
+        approvedIds.take(500).toList(),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _toggleTheme() async {
+    final bool nextIsDark = themeNotifier.value != ThemeMode.dark;
+    themeNotifier.value = nextIsDark ? ThemeMode.dark : ThemeMode.light;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('is_dark_theme', nextIsDark);
+    } catch (_) {}
   }
 
   Future<void> _claimPendingBonusesOnStart() async {
@@ -226,8 +582,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final c = context.appColors;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text('Вам зачислено $claimed подарочных бонусов от друзей! 🎉'),
+          content: Text(
+            'Вам зачислено $claimed подарочных бонусов от друзей! 🎉',
+          ),
           backgroundColor: c.success,
           duration: const Duration(seconds: 5),
         ),
@@ -268,6 +625,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _listenToBanHammer() {
+    _userSubscription?.cancel();
     _userSubscription = FirebaseFirestore.instance
         .collection('clients')
         .doc(_phone)
@@ -292,6 +650,17 @@ class _HomeScreenState extends State<HomeScreen> {
             await prefs.setString('user_name', freshName);
           } catch (_) {}
         }
+
+        final int freshRefills = getClientRefills(data);
+        _currentRefillsCount = freshRefills;
+        if (_lastSeenRefillsCount < 0) {
+          _lastSeenRefillsCount = freshRefills;
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setInt(_kLastSeenRefillsCount, freshRefills);
+          } catch (_) {}
+        }
+        _recomputeBonusesBadge();
       }
     });
   }
@@ -304,8 +673,13 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.remove('client_name');
     await prefs.remove('user_phone');
     await prefs.remove('user_name');
+    await prefs.remove(_kLastSeenOrdersAt);
+    await prefs.remove(_kLastSeenBonusesAt);
+    await prefs.remove(_kLastSeenRefillsCount);
     _userSubscription?.cancel();
     _chatRoomsSub?.cancel();
+    _ordersSub?.cancel();
+    _bonusHistorySub?.cancel();
     if (!mounted) return;
     final c = context.appColors;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -319,163 +693,11 @@ class _HomeScreenState extends State<HomeScreen> {
     await ClientPushNavigationService.instance.syncClientFcmToken(_phone!);
   }
 
-  void _showCreateActionSheet() {
-    final c = context.appColors;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: AnimatedBuilder(
-              animation: storeCart,
-              builder: (_, __) {
-                final int cartCount = storeCart.totalCount;
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: c.border,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    Text(
-                      'Создать или выбрать',
-                      style: AppTheme.displayStyle(
-                        fontSize: 17,
-                        color: c.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildActionSheetTile(
-                      icon: Icons.build_outlined,
-                      iconColor: c.accentText,
-                      title: 'Вызов мастера',
-                      subtitle: 'Оформить заявку на ремонт или обслуживание',
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        Navigator.push(
-                          context,
-                          buildAppPageRoute(const CreateOrderScreen()),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    _buildActionSheetTile(
-                      icon: Icons.storefront_outlined,
-                      iconColor: c.accentText,
-                      title: 'Магазин',
-                      subtitle: 'Новые и Б/У устройства, комплектующие',
-                      badgeCount: cartCount,
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        Navigator.push(
-                          context,
-                          buildAppPageRoute(const StoreScreen()),
-                        );
-                      },
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildActionSheetTile({
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    int badgeCount = 0,
-  }) {
-    final c = context.appColors;
-    return Material(
-      color: c.surfaceSubtle,
-      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-            border: Border.all(color: c.border, width: 1),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: iconColor, size: 22),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
-                        color: c.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: c.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              if (badgeCount > 0) ...[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: c.accent,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '$badgeCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-              Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
+  // --- ДИАЛОГ ОЦЕНКИ / ОТЗЫВА ПОСЛЕ ЗАВЕРШЕНИЯ ЗАКАЗА ---
   void _showReviewDialog(
-      QueryDocumentSnapshot order, Map<String, dynamic> data) {
+    QueryDocumentSnapshot order,
+    Map<String, dynamic> data,
+  ) {
     final c = context.appColors;
     int rating = 5;
     bool isAnonymous = false;
@@ -489,56 +711,59 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, setStateDialog) {
           return AlertDialog(
             title: const Text('Оцените работу', textAlign: TextAlign.center),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Насколько вы довольны выполнением заказа?',
-                  style: TextStyle(fontSize: 13, color: c.textSecondary),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(5, (index) {
-                    return IconButton(
-                      iconSize: 34,
-                      icon: Icon(
-                        index < rating
-                            ? Icons.star_rounded
-                            : Icons.star_border_rounded,
-                        color: c.warning,
-                      ),
-                      onPressed: () => setStateDialog(() => rating = index + 1),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: commentController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    hintText: 'Напишите пару слов...',
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Насколько вы довольны выполнением заказа?',
+                    style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    textAlign: TextAlign.center,
                   ),
-                ),
-                const SizedBox(height: 10),
-                CheckboxListTile(
-                  title: Text(
-                    'Оставить анонимно',
-                    style: TextStyle(fontSize: 13, color: c.textPrimary),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(5, (index) {
+                      return IconButton(
+                        iconSize: 34,
+                        icon: Icon(
+                          index < rating
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: c.warning,
+                        ),
+                        onPressed: () =>
+                            setStateDialog(() => rating = index + 1),
+                      );
+                    }),
                   ),
-                  value: isAnonymous,
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: (val) =>
-                      setStateDialog(() => isAnonymous = val ?? false),
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: commentController,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      hintText: 'Напишите пару слов...',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  CheckboxListTile(
+                    title: Text(
+                      'Оставить анонимно',
+                      style: TextStyle(fontSize: 13, color: c.textPrimary),
+                    ),
+                    value: isAnonymous,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    onChanged: (val) =>
+                        setStateDialog(() => isAnonymous = val ?? false),
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx),
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
                 child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
               ),
               isSubmitting
@@ -588,18 +813,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           if (mounted) {
                             Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: const Text('Отзыв отправлен!'),
-                              backgroundColor: c.success,
-                            ));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: const Text('Отзыв отправлен!'),
+                                backgroundColor: c.success,
+                              ),
+                            );
                           }
                         } catch (e) {
                           setStateDialog(() => isSubmitting = false);
                           if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: Text('Ошибка: $e'),
-                              backgroundColor: c.danger,
-                            ));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Ошибка: $e'),
+                                backgroundColor: c.danger,
+                              ),
+                            );
                           }
                         }
                       },
@@ -609,1125 +838,690 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         },
       ),
-    );
-  }
-
-  Future<void> _toggleLike(String docId, List<dynamic> likedBy) async {
-    if (_phone == null) return;
-    final docRef = FirebaseFirestore.instance.collection('news_feed').doc(docId);
-    if (likedBy.contains(_phone)) {
-      await docRef.update({
-        'liked_by': FieldValue.arrayRemove([_phone]),
-        'likes_count': FieldValue.increment(-1),
-      });
-    } else {
-      await docRef.update({
-        'liked_by': FieldValue.arrayUnion([_phone]),
-        'likes_count': FieldValue.increment(1),
-      });
-    }
-  }
-
-  Future<void> _voteInPoll(
-      String docId, Map<String, dynamic> pollData, int optionIndex) async {
-    if (_phone == null) return;
-    final c = context.appColors;
-    final List<dynamic> votedUsers = pollData['voted_users'] ?? [];
-    if (votedUsers.contains(_phone)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Вы уже проголосовали!')),
+    ).whenComplete(() {
+      Future.delayed(
+        const Duration(milliseconds: 300),
+        commentController.dispose,
       );
-      return;
-    }
-    final List<dynamic> options = pollData['options'];
-    options[optionIndex]['votes'] = (options[optionIndex]['votes'] ?? 0) + 1;
-    votedUsers.add(_phone);
-    await FirebaseFirestore.instance.collection('news_feed').doc(docId).update({
-      'poll.options': options,
-      'poll.voted_users': votedUsers,
-      'poll.total_votes': FieldValue.increment(1),
     });
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Ваш голос учтен!'),
-          backgroundColor: c.success,
-        ),
-      );
-    }
   }
 
-  void _showCommentsBottomSheet(String postId) {
+  String _formatOrderNumber(QueryDocumentSnapshot doc, Map<String, dynamic> d) {
+    final docNum = (d['doc_number'] ?? '').toString().trim();
+    if (docNum.isNotEmpty) return docNum;
+    final cleanId = doc.id.trim();
+    if (cleanId.isEmpty) return '';
+    final shortId = cleanId.length > 6
+        ? cleanId.substring(0, 6).toUpperCase()
+        : cleanId.toUpperCase();
+    return '#$shortId';
+  }
+
+  // --- ЗАКРЕПЛЁННЫЙ БЛОК АКТИВНЫХ ЗАКАЗОВ, ДОЛГА И ОЦЕНКИ ЗАВЕРШЁННОГО ЗАКАЗА ---
+  Widget _buildPinnedOrdersSection() {
     final c = context.appColors;
-    final TextEditingController commentController = TextEditingController();
-    bool isSubmitting = false;
-    String? replyToId;
-    String? replyToName;
+    final bool isDark = context.isDarkMode;
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          return Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(ctx).viewInsets.bottom,
-              left: 16,
-              right: 16,
-              top: 14,
-            ),
-            child: FractionallySizedBox(
-              heightFactor: 0.85,
-              child: Column(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: c.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Комментарии',
-                    style: AppTheme.displayStyle(
-                      fontSize: 18,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Divider(),
-                  Expanded(
-                    child: StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('news_feed')
-                          .doc(postId)
-                          .collection('comments')
-                          .orderBy('created_at', descending: true)
-                          .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return ListView(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            children: const [
-                              AppShimmerBox(height: 64),
-                              SizedBox(height: 10),
-                              AppShimmerBox(height: 64),
-                            ],
-                          );
-                        }
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                          return Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.chat_bubble_outline_rounded,
-                                    size: 46, color: c.textSecondary),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Пока нет комментариев.\nБудьте первым!',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: c.textSecondary),
-                                ),
-                              ],
-                            ),
-                          );
-                        }
+    double totalClientDebt = 0;
+    int debtOrdersCount = 0;
+    final List<QueryDocumentSnapshot> activeOrders = [];
+    final List<QueryDocumentSnapshot> pendingReviewOrders = [];
 
-                        final docs = snapshot.data!.docs;
-                        final List<QueryDocumentSnapshot> roots = [];
-                        final Map<String, List<QueryDocumentSnapshot>> replies =
-                            {};
+    for (final doc in _orderDocs) {
+      final d = doc.data() as Map<String, dynamic>? ?? const {};
+      final status = (d['status'] ?? '').toString().trim();
 
-                        for (final doc in docs) {
-                          final data = doc.data() as Map<String, dynamic>;
-                          final parentId = data['reply_to_id'] as String?;
-                          if (parentId == null) {
-                            roots.add(doc);
-                          } else {
-                            replies.putIfAbsent(parentId, () => []).add(doc);
-                          }
-                        }
-
-                        replies.forEach((key, list) {
-                          list.sort((a, b) {
-                            final tA = (a.data()
-                                as Map<String, dynamic>)['created_at'] as Timestamp?;
-                            final tB = (b.data()
-                                as Map<String, dynamic>)['created_at'] as Timestamp?;
-                            if (tA == null || tB == null) return 0;
-                            return tA.compareTo(tB);
-                          });
-                        });
-
-                        final List<Map<String, dynamic>> flatTree = [];
-                        void buildTree(String parentId, int depth) {
-                          if (replies.containsKey(parentId)) {
-                            for (final reply in replies[parentId]!) {
-                              flatTree.add({'doc': reply, 'depth': depth});
-                              buildTree(reply.id, depth + 1);
-                            }
-                          }
-                        }
-
-                        for (final root in roots) {
-                          flatTree.add({'doc': root, 'depth': 0});
-                          buildTree(root.id, 1);
-                        }
-
-                        return ListView.builder(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          itemCount: flatTree.length,
-                          itemBuilder: (context, index) {
-                            final item = flatTree[index];
-                            final cDoc = item['doc'] as QueryDocumentSnapshot;
-                            final depth = item['depth'] as int;
-                            final cData = cDoc.data() as Map<String, dynamic>;
-
-                            final author =
-                                (cData['author_name'] ?? 'Пользователь')
-                                    .toString();
-                            final text = (cData['text'] ?? '').toString();
-                            String timeStr = '';
-                            if (cData['created_at'] != null) {
-                              timeStr = DateFormat('dd.MM HH:mm').format(
-                                (cData['created_at'] as Timestamp).toDate(),
-                              );
-                            }
-
-                            final double leftMargin =
-                                (depth * 26.0).clamp(0.0, 78.0);
-
-                            return GestureDetector(
-                              onTap: () => setModalState(() {
-                                replyToId = cDoc.id;
-                                replyToName = author;
-                              }),
-                              child: Container(
-                                margin: EdgeInsets.only(
-                                    left: leftMargin, bottom: 8),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: c.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: replyToId == cDoc.id
-                                        ? c.accent
-                                        : c.border,
-                                    width: replyToId == cDoc.id ? 1.5 : 1,
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            if (depth > 0) ...[
-                                              Icon(
-                                                Icons.subdirectory_arrow_right,
-                                                size: 14,
-                                                color: c.textSecondary,
-                                              ),
-                                              const SizedBox(width: 4),
-                                            ],
-                                            Text(
-                                              author,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 13,
-                                                color: c.accentText,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        Text(
-                                          timeStr,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: c.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      text,
-                                      style: TextStyle(
-                                        color: c.textPrimary,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  if (replyToName != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: c.accent.withOpacity(0.12),
-                        borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(10)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.reply_rounded,
-                              size: 18, color: c.accentText),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Ответ: $replyToName',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                                color: c.accentText,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.close,
-                                size: 18, color: c.textSecondary),
-                            onPressed: () => setModalState(() {
-                              replyToId = null;
-                              replyToName = null;
-                            }),
-                          ),
-                        ],
-                      ),
-                    ),
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12.0, top: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: commentController,
-                              decoration: InputDecoration(
-                                hintText: replyToName != null
-                                    ? 'Написать ответ...'
-                                    : 'Написать комментарий...',
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 10),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          isSubmitting
-                              ? const Padding(
-                                  padding: EdgeInsets.all(10),
-                                  child: SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  ),
-                                )
-                              : Container(
-                                  decoration: BoxDecoration(
-                                    color: c.accent,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: IconButton(
-                                    icon: const Icon(Icons.send_rounded,
-                                        color: Colors.white, size: 20),
-                                    onPressed: () async {
-                                      if (commentController.text.trim().isEmpty) {
-                                        return;
-                                      }
-                                      setModalState(() => isSubmitting = true);
-                                      try {
-                                        final Map<String, dynamic> commentData =
-                                            {
-                                          'text': commentController.text.trim(),
-                                          'author_name':
-                                              _clientName ?? 'Клиент',
-                                          'created_at':
-                                              FieldValue.serverTimestamp(),
-                                        };
-                                        if (replyToId != null) {
-                                          commentData['reply_to_id'] = replyToId;
-                                          commentData['reply_to_name'] =
-                                              replyToName;
-                                        }
-
-                                        await FirebaseFirestore.instance
-                                            .collection('news_feed')
-                                            .doc(postId)
-                                            .collection('comments')
-                                            .add(commentData);
-                                        await FirebaseFirestore.instance
-                                            .collection('news_feed')
-                                            .doc(postId)
-                                            .update({
-                                          'comments_count':
-                                              FieldValue.increment(1),
-                                        });
-
-                                        commentController.clear();
-                                        setModalState(() {
-                                          replyToId = null;
-                                          replyToName = null;
-                                        });
-                                      } catch (e) {
-                                        if (mounted) {
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            SnackBar(content: Text('Ошибка: $e')),
-                                          );
-                                        }
-                                      } finally {
-                                        setModalState(
-                                            () => isSubmitting = false);
-                                      }
-                                    },
-                                  ),
-                                ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Uint8List? _tryDecodeBase64Image(dynamic raw) {
-    if (raw == null) return null;
-    final str = raw.toString().trim();
-    if (str.isEmpty) return null;
-    try {
-      return base64Decode(str);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Widget _buildNewsPostImage(Map<String, dynamic> data) {
-    final driveFileId =
-        (data['image_drive_id'] ?? data['drive_file_id'] ?? '')
-            .toString()
-            .trim();
-
-    if (driveFileId.isNotEmpty) {
-      return DriveImageWidget(
-        fileId: driveFileId,
-        width: double.infinity,
-        height: 190,
-        fit: BoxFit.cover,
-        thumbnail: false,
-        borderRadius: BorderRadius.zero,
-        enableFullScreenTap: true,
-      );
-    }
-
-    // Обратная совместимость со старыми постами на image_base64
-    final legacyBytes = _tryDecodeBase64Image(data['image_base64']);
-    if (legacyBytes != null && legacyBytes.isNotEmpty) {
-      return Image.memory(
-        legacyBytes,
-        width: double.infinity,
-        height: 190,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-      );
-    }
-
-    final imageUrl = (data['image_url'] ?? '').toString().trim();
-    if (imageUrl.isNotEmpty) {
-      return Image.network(
-        imageUrl,
-        width: double.infinity,
-        height: 190,
-        fit: BoxFit.cover,
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
-          return const SizedBox(
-            height: 190,
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-          );
-        },
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-      );
-    }
-
-    return const SizedBox.shrink();
-  }
-
-  Widget _buildNewsFeed() {
-    final c = context.appColors;
-    return StreamBuilder<QuerySnapshot>(
-      stream: _newsFeedStream,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
-                AppShimmerBox(height: 150, borderRadius: 12),
-                SizedBox(height: 12),
-                AppShimmerBox(height: 120, borderRadius: 12),
-              ],
-            ),
-          );
+      if (_activeOrderStatuses.contains(status)) {
+        activeOrders.add(doc);
+      } else if (status == 'completed') {
+        final debt = getOrderDebt(d);
+        if (debt > 0) {
+          totalClientDebt += debt;
+          debtOrdersCount++;
         }
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return const SizedBox.shrink();
+        if (d['is_reviewed'] != true && d['is_just_delayed'] != true) {
+          pendingReviewOrders.add(doc);
         }
+      }
+    }
 
-        final List<QueryDocumentSnapshot> rawDocs = snapshot.data!.docs.toList();
-        rawDocs.sort((a, b) {
-          final dataA = a.data() as Map<String, dynamic>;
-          final dataB = b.data() as Map<String, dynamic>;
-          final Timestamp? timeA = dataA['created_at'] as Timestamp?;
-          final Timestamp? timeB = dataB['created_at'] as Timestamp?;
-          if (timeA == null && timeB == null) return 0;
-          if (timeA == null) return 1;
-          if (timeB == null) return -1;
-          return timeB.compareTo(timeA);
-        });
+    // Приоритет: сначала торг/согласование цены, затем самые свежие
+    activeOrders.sort((a, b) {
+      final dA = a.data() as Map<String, dynamic>? ?? const {};
+      final dB = b.data() as Map<String, dynamic>? ?? const {};
+      final bool negA = dA['status'] == 'awaiting_approval';
+      final bool negB = dB['status'] == 'awaiting_approval';
+      if (negA != negB) return negA ? -1 : 1;
+      return _tsMs(dB['created_at']).compareTo(_tsMs(dA['created_at']));
+    });
 
-        final docs = rawDocs.where((doc) {
-          final data = doc.data() as Map<String, dynamic>;
-          if (data.containsKey('is_active') && data['is_active'] == false) {
-            return false;
-          }
-          return true;
-        }).toList();
+    pendingReviewOrders.sort((a, b) {
+      final dA = a.data() as Map<String, dynamic>? ?? const {};
+      final dB = b.data() as Map<String, dynamic>? ?? const {};
+      return _latestOrderEventMs(dB).compareTo(_latestOrderEventMs(dA));
+    });
 
-        if (docs.isEmpty) return const SizedBox.shrink();
+    if (activeOrders.isEmpty &&
+        pendingReviewOrders.isEmpty &&
+        totalClientDebt <= 0) {
+      return const SizedBox.shrink();
+    }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: Text(
-                'События и акции',
-                style: AppTheme.displayStyle(fontSize: 17, color: c.textPrimary),
-              ),
-            ),
-            const SizedBox(height: 10),
-            ...docs.map((doc) {
-              final data = doc.data() as Map<String, dynamic>;
-              final type = (data['type'] ?? 'Новость').toString();
-              final title = (data['title'] ?? 'Без заголовка').toString();
-              final content = (data['content'] ?? '').toString();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1. Активные заказы (включая торг и Магазин) — по тапу открывает ClientOrderDetailsScreen
+          ...activeOrders.map((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            final String status = (data['status'] ?? 'new').toString();
+            final bool isFromStore = data['is_from_store'] == true;
+            final bool isNegotiation = status == 'awaiting_approval';
+            final String orderNumber = _formatOrderNumber(doc, data);
+            final String title = isFromStore
+                ? 'Заказ из магазина'
+                : (data['device_type'] ?? 'Заявка на ремонт').toString();
+            final String problem = (data['problem'] ?? '').toString().trim();
 
-              final allowLikes = data['allow_likes'] ?? true;
-              final allowComments = data['allow_comments'] ?? true;
-              final likesCount = data['likes_count'] ?? 0;
-              final commentsCount = data['comments_count'] ?? 0;
-
-              final likedBy = data['liked_by'] as List<dynamic>? ?? [];
-              final isLikedByMe = _phone != null && likedBy.contains(_phone);
-
-              final poll = data['poll'] as Map<String, dynamic>?;
-              final hasPoll = poll != null;
-              final hasVoted = hasPoll &&
-                  _phone != null &&
-                  (poll['voted_users'] as List<dynamic>? ?? [])
-                      .contains(_phone);
-
-              String dateStr = 'Недавно';
-              if (data['created_at'] is Timestamp) {
-                final dt = (data['created_at'] as Timestamp).toDate();
-                dateStr = DateFormat('dd.MM').format(dt);
-              }
-
-              final StatusBadgeTone typeTone = type == 'Акция'
-                  ? StatusBadgeTone.warning
-                  : (type == 'Конкурс'
-                      ? StatusBadgeTone.success
-                      : StatusBadgeTone.inProgress);
-
-              return Container(
-                margin: const EdgeInsets.only(left: 16, right: 16, bottom: 14),
-                decoration: BoxDecoration(
-                  color: c.surface,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Material(
+                color: isNegotiation
+                    ? c.warning.withOpacity(isDark ? 0.14 : 0.08)
+                    : c.surface,
+                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                child: InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      buildAppPageRoute(
+                        ClientOrderDetailsScreen(order: doc, data: data),
+                      ),
+                    );
+                  },
                   borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  border: Border.all(color: c.border, width: 1),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          StatusBadge(
-                            label: type,
-                            tone: typeTone,
-                            compact: true,
-                          ),
-                          Text(
-                            dateStr,
-                            style: TextStyle(
-                              color: c.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      border: Border.all(
+                        color: isNegotiation
+                            ? c.warning
+                            : c.accent.withOpacity(isDark ? 0.45 : 0.35),
+                        width: isNegotiation ? 1.5 : 1.1,
                       ),
                     ),
-                    _buildNewsPostImage(data),
-                    Padding(
-                      padding: const EdgeInsets.all(14.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: AppTheme.displayStyle(
-                              fontSize: 16,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          if (content.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              content,
-                              style: TextStyle(
-                                fontSize: 14,
-                                height: 1.45,
-                                color: c.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (hasPoll)
-                      Container(
-                        margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: c.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Text(
-                              (poll['question'] ?? 'Опрос').toString(),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                                color: c.textPrimary,
-                              ),
+                            StatusBadge.fromOrderStatus(
+                              status,
+                              isFromStore: isFromStore,
+                              compact: true,
                             ),
-                            const SizedBox(height: 10),
-                            ...(poll['options'] as List<dynamic>)
-                                .asMap()
-                                .entries
-                                .map((entry) {
-                              final int idx = entry.key;
-                              final Map<String, dynamic> opt = entry.value;
-                              final int votes = opt['votes'] ?? 0;
-                              final int total = poll['total_votes'] ?? 0;
-                              final double percent =
-                                  total == 0 ? 0 : votes / total;
-
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 8.0),
-                                child: hasVoted
-                                    ? Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Text(
-                                                opt['text'].toString(),
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: c.textPrimary,
-                                                ),
-                                              ),
-                                              Text(
-                                                '${(percent * 100).toStringAsFixed(1)}%',
-                                                style: AppTheme.displayStyle(
-                                                  fontSize: 12,
-                                                  color: c.accentText,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 4),
-                                          LinearProgressIndicator(
-                                            value: percent,
-                                            backgroundColor: c.border,
-                                            color: c.accent,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
-                                          ),
-                                        ],
-                                      )
-                                    : OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          minimumSize:
-                                              const Size(double.infinity, 40),
-                                        ),
-                                        onPressed: () =>
-                                            _voteInPoll(doc.id, poll, idx),
-                                        child: Text(opt['text'].toString()),
-                                      ),
-                              );
-                            }),
-                            if (hasVoted)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4.0),
+                            if (orderNumber.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Flexible(
                                 child: Text(
-                                  'Всего голосов: ${poll['total_votes']}',
+                                  orderNumber,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 12,
+                                    fontWeight: FontWeight.w600,
                                     color: c.textSecondary,
                                   ),
                                 ),
                               ),
+                            ],
+                            const Spacer(),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: isNegotiation ? c.warning : c.accentText,
+                            ),
                           ],
                         ),
-                      ),
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border(top: BorderSide(color: c.border)),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          if (allowLikes)
-                            TextButton.icon(
-                              onPressed: () => _toggleLike(doc.id, likedBy),
-                              icon: Icon(
-                                isLikedByMe
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                size: 19,
-                                color: isLikedByMe ? c.danger : c.textSecondary,
-                              ),
-                              label: Text(
-                                '$likesCount',
-                                style: TextStyle(
-                                  color:
-                                      isLikedByMe ? c.danger : c.textSecondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            )
-                          else
-                            const SizedBox.shrink(),
-                          if (allowComments)
-                            TextButton.icon(
-                              onPressed: () => _showCommentsBottomSheet(doc.id),
-                              icon: Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 18,
-                                color: c.accentText,
-                              ),
-                              label: Text(
-                                'Комментарии${commentsCount > 0 ? ' ($commentsCount)' : ''}',
-                                style: TextStyle(color: c.accentText),
-                              ),
-                            )
-                          else
-                            const SizedBox.shrink(),
+                        const SizedBox(height: 7),
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.displayStyle(
+                            fontSize: 15,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        if (isNegotiation) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Предложение цены — нажмите, чтобы согласовать',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.warning,
+                            ),
+                          ),
+                        ] else if (problem.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            problem,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: c.textSecondary,
+                            ),
+                          ),
                         ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+
+          // 2. Карточки «Ваш заказ завершён → Оставить отзыв / крестик»
+          ...pendingReviewOrders.map((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            final bool isFromStore = data['is_from_store'] == true;
+            final String title = isFromStore
+                ? 'Заказ из магазина'
+                : (data['device_type'] ?? 'Заявка на ремонт').toString();
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  border: Border.all(
+                    color: c.success.withOpacity(0.5),
+                    width: 1.1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        StatusBadge.fromOrderStatus(
+                          'completed',
+                          isFromStore: isFromStore,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Ваш заказ завершён',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.success,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Скрыть',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 20,
+                            color: c.textSecondary,
+                          ),
+                          onPressed: () async {
+                            await doc.reference.update({'is_reviewed': true});
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.displayStyle(
+                        fontSize: 15,
+                        color: c.textPrimary,
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    AppButton(
+                      label: 'Оставить отзыв',
+                      icon: Icons.star_rounded,
+                      minHeight: 42,
+                      onPressed: () => _showReviewDialog(doc, data),
                     ),
                   ],
                 ),
-              );
-            }),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildDrawerTile({
-    required IconData icon,
-    required String title,
-    required VoidCallback onTap,
-  }) {
-    final c = context.appColors;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: c.accent.withOpacity(0.10),
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Icon(icon, color: c.accentText, size: 20),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 14.5,
-          color: c.textPrimary,
-        ),
-      ),
-      trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.textSecondary),
-      onTap: onTap,
-    );
-  }
-
-  Widget _buildDrawer() {
-    final c = context.appColors;
-    return Drawer(
-      backgroundColor: c.surface,
-      child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: c.surfaceSubtle,
-                border: Border(bottom: BorderSide(color: c.border)),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const BrandMonogram(height: 24, showWordmark: true),
-                  const SizedBox(height: 14),
-                  Text(
-                    _clientName ?? 'Клиент',
-                    style: AppTheme.displayStyle(
-                      fontSize: 16,
-                      color: c.textPrimary,
+            );
+          }),
+
+          // 3. Баннер незакрытого долга (если есть)
+          if (totalClientDebt > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Material(
+                color: c.danger.withOpacity(isDark ? 0.16 : 0.08),
+                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                child: InkWell(
+                  onTap: () async {
+                    await _markOrdersSeen();
+                    if (!mounted) return;
+                    await Navigator.push(
+                      context,
+                      buildAppPageRoute(const MyOrdersScreen()),
+                    );
+                    await _markOrdersSeen();
+                  },
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  child: Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      border: Border.all(
+                        color: c.danger.withOpacity(0.55),
+                        width: 1.2,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: c.danger.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.warning_amber_rounded,
+                            color: c.danger,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'К оплате',
+                                style: TextStyle(
+                                  color: c.danger,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '${formatOrderAmount(totalClientDebt)} TMT (заказов: $debtOrdersCount)',
+                                style: AppTheme.displayStyle(
+                                  fontSize: 15.5,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: c.danger),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _phone ?? '',
-                    style: TextStyle(fontSize: 13, color: c.textSecondary),
-                  ),
-                ],
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            _buildDrawerTile(
-              icon: Icons.star_outline_rounded,
-              title: 'Отзывы',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  buildAppPageRoute(const ReviewsScreen()),
-                );
-              },
-            ),
-            _buildDrawerTile(
-              icon: Icons.location_on_outlined,
-              title: 'Контакты и адрес',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  buildAppPageRoute(const ContactsScreen()),
-                );
-              },
-            ),
-            _buildDrawerTile(
-              icon: Icons.help_outline_rounded,
-              title: 'Частые вопросы (FAQ)',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  buildAppPageRoute(const FaqScreen()),
-                );
-              },
-            ),
-            _buildDrawerTile(
-              icon: Icons.info_outline_rounded,
-              title: 'О сервисе',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  buildAppPageRoute(const AboutScreen()),
-                );
-              },
-            ),
-          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRedBadge(int count) {
+    final c = context.appColors;
+    final String label = count > 99 ? '99+' : '$count';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+      decoration: BoxDecoration(
+        color: c.danger,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.surface, width: 1.5),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          height: 1.0,
         ),
       ),
     );
   }
 
-  Widget _buildHomeTab() {
+  Widget _buildAccentPill(int count) {
     final c = context.appColors;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 36),
-      children: [
-            // 1. Активный заказ и незакрытый долг (если есть)
-            if (_phone != null)
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('orders')
-                    .where('phone', isEqualTo: _phone)
-                    .where('status', whereIn: [
-                  'new',
-                  'awaiting_approval',
-                  'in_progress',
-                  'В доставке',
-                  'Выполняется',
-                  'completed'
-                ]).snapshots(),
-                builder: (context, snapshot) {
-                  if (!snapshot.hasData) return const SizedBox.shrink();
+    final String label = count > 99 ? '99+' : '$count';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+      decoration: BoxDecoration(
+        color: c.accent,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.surface, width: 1.5),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          height: 1.0,
+        ),
+      ),
+    );
+  }
 
-                  double totalClientDebt = 0;
-                  int debtOrdersCount = 0;
-                  for (final doc in snapshot.data!.docs) {
-                    final d = doc.data() as Map<String, dynamic>;
-                    if (d['status'] == 'completed') {
-                      final debt = getOrderDebt(d);
-                      if (debt > 0) {
-                        totalClientDebt += debt;
-                        debtOrdersCount++;
-                      }
-                    }
-                  }
+  Widget _buildTileCard(_HomeTileSpec tile) {
+    final c = context.appColors;
+    final bool isDark = context.isDarkMode;
 
-                  final docs = snapshot.data!.docs.where((doc) {
-                    final data = doc.data() as Map<String, dynamic>;
-                    if (data['status'] == 'completed' &&
-                        (data['is_reviewed'] == true ||
-                            data['is_just_delayed'] == true)) {
-                      return false;
-                    }
-                    return true;
-                  }).toList();
-
-                  if (docs.isEmpty && totalClientDebt <= 0) {
-                    return const SizedBox.shrink();
-                  }
-
-                  return Column(
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: tile.onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: c.border, width: 1),
+          ),
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                child: SizedBox.expand(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (totalClientDebt > 0)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-                          child: Material(
-                            color: c.danger.withOpacity(
-                                context.isDarkMode ? 0.16 : 0.08),
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusCard),
-                            child: InkWell(
-                              onTap: () => Navigator.push(
-                                context,
-                                buildAppPageRoute(const MyOrdersScreen()),
-                              ),
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusCard),
-                              child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(
-                                      AppTheme.radiusCard),
-                                  border: Border.all(
-                                      color: c.danger.withOpacity(0.55),
-                                      width: 1.2),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 40,
-                                      height: 40,
-                                      decoration: BoxDecoration(
-                                        color: c.danger.withOpacity(0.16),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(Icons.warning_amber_rounded,
-                                          color: c.danger),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'К оплате',
-                                            style: TextStyle(
-                                              color: c.danger,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          Text(
-                                            '${formatOrderAmount(totalClientDebt)} TMT (заказов: $debtOrdersCount)',
-                                            style: AppTheme.displayStyle(
-                                              fontSize: 16,
-                                              color: c.textPrimary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Icon(Icons.chevron_right_rounded,
-                                        color: c.danger),
-                                  ],
-                                ),
-                              ),
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: tile.accentColor
+                              .withOpacity(isDark ? 0.18 : 0.11),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Icon(
+                          tile.icon,
+                          size: 25,
+                          color: tile.accentColor,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        tile.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: AppTheme.displayStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      if (tile.subtitle != null &&
+                          tile.subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          tile.subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: c.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                      if (tile.liveRating != null) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.warning.withOpacity(isDark ? 0.18 : 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '★ ${tile.liveRating!.toStringAsFixed(1)}',
+                            style: AppTheme.displayStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: c.warning,
                             ),
                           ),
                         ),
-                      ...docs.map((doc) {
-                        final data = doc.data() as Map<String, dynamic>;
-                        final String status =
-                            (data['status'] ?? 'new').toString();
-                        final bool isFromStore = data['is_from_store'] == true;
-                        final String title = isFromStore
-                            ? 'Заказ из магазина'
-                            : (data['device_type'] ?? 'Заявка на ремонт')
-                                .toString();
-                        final String problem =
-                            (data['problem'] ?? '').toString().trim();
-
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                          child: Material(
-                            color: c.surface,
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusCard),
-                            child: InkWell(
-                              onTap: () {
-                                if (status != 'completed') {
-                                  Navigator.push(
-                                    context,
-                                    buildAppPageRoute(const MyOrdersScreen()),
-                                  );
-                                }
-                              },
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusCard),
-                              child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(
-                                      AppTheme.radiusCard),
-                                  border: Border.all(
-                                    color: status == 'awaiting_approval'
-                                        ? c.warning
-                                        : c.border,
-                                    width:
-                                        status == 'awaiting_approval' ? 1.4 : 1,
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        StatusBadge.fromOrderStatus(
-                                          status,
-                                          isFromStore: isFromStore,
-                                          compact: true,
-                                        ),
-                                        const Spacer(),
-                                        if (status != 'completed')
-                                          Icon(Icons.chevron_right_rounded,
-                                              size: 20, color: c.textSecondary),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      title,
-                                      style: AppTheme.displayStyle(
-                                        fontSize: 15,
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    if (problem.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        problem,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: c.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                    if (status == 'completed') ...[
-                                      const SizedBox(height: 12),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: AppButton(
-                                              label: 'Оставить отзыв',
-                                              icon: Icons.star_rounded,
-                                              minHeight: 42,
-                                              onPressed: () =>
-                                                  _showReviewDialog(doc, data),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          IconButton(
-                                            tooltip: 'Скрыть',
-                                            icon: Icon(Icons.close_rounded,
-                                                color: c.textSecondary),
-                                            onPressed: () async {
-                                              await doc.reference
-                                                  .update({'is_reviewed': true});
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
+                      ],
                     ],
-                  );
-                },
+                  ),
+                ),
               ),
-
-            // 2. Лента событий и акций
-            const SizedBox(height: 16),
-            _buildNewsFeed(),
-          ],
+              if (tile.redBadgeCount > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: _buildRedBadge(tile.redBadgeCount),
+                )
+              else if (tile.accentPillCount > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: _buildAccentPill(tile.accentPillCount),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
+  }
+
+  List<_HomeTileSpec> _buildTiles(AppColors c, int cartCount) {
+    final String phone = _phone!;
+    final String clientName = _clientName ?? 'Клиент';
+
+    // Строгий порядок 10 симметричных плиток (5 рядов × 2 колонки):
+    return [
+      // 1. Услуги
+      _HomeTileSpec(
+        title: 'Услуги',
+        icon: Icons.build_rounded,
+        accentColor: c.accentText,
+        onTap: () {
+          Navigator.push(
+            context,
+            buildAppPageRoute(const CreateOrderScreen()),
+          );
+        },
+      ),
+      // 2. Магазин
+      _HomeTileSpec(
+        title: 'Магазин',
+        icon: Icons.storefront_rounded,
+        accentColor: c.accentText,
+        accentPillCount: cartCount,
+        onTap: () {
+          Navigator.push(
+            context,
+            buildAppPageRoute(const StoreScreen()),
+          );
+        },
+      ),
+      // 3. Бонусы
+      _HomeTileSpec(
+        title: 'Бонусы',
+        icon: Icons.stars_rounded,
+        accentColor: c.warning,
+        redBadgeCount: _unreadBonusesCount,
+        onTap: () async {
+          await _markBonusesSeen();
+          if (!mounted) return;
+          await Navigator.push(
+            context,
+            buildAppPageRoute(
+              BonusesScreen(
+                phone: phone,
+                maxDiscountPercent: _maxDiscountPercentUI,
+              ),
+            ),
+          );
+          await _markBonusesSeen();
+        },
+      ),
+      // 4. Заказы
+      _HomeTileSpec(
+        title: 'Заказы',
+        icon: Icons.receipt_long_rounded,
+        accentColor: c.inProgress,
+        redBadgeCount: _unreadOrdersCount,
+        onTap: () async {
+          await _markOrdersSeen();
+          if (!mounted) return;
+          await Navigator.push(
+            context,
+            buildAppPageRoute(const MyOrdersScreen()),
+          );
+          await _markOrdersSeen();
+        },
+      ),
+      // 5. Акции
+      _HomeTileSpec(
+        title: 'Акции',
+        icon: Icons.local_offer_rounded,
+        accentColor: c.warning,
+        redBadgeCount: _unreadPromosCount,
+        onTap: () async {
+          await _markPromosSeen();
+          if (!mounted) return;
+          await Navigator.push(
+            context,
+            buildAppPageRoute(
+              ContentFeedScreen(
+                category: ContentFeedCategory.promos,
+                phone: phone,
+                clientName: clientName,
+              ),
+            ),
+          );
+          await _markPromosSeen();
+        },
+      ),
+      // 6. Конкурсы
+      _HomeTileSpec(
+        title: 'Конкурсы',
+        icon: Icons.emoji_events_rounded,
+        accentColor: c.success,
+        redBadgeCount: _unreadContestsCount,
+        onTap: () async {
+          await _markContestsSeen();
+          if (!mounted) return;
+          await Navigator.push(
+            context,
+            buildAppPageRoute(
+              ContentFeedScreen(
+                category: ContentFeedCategory.contests,
+                phone: phone,
+                clientName: clientName,
+              ),
+            ),
+          );
+          await _markContestsSeen();
+        },
+      ),
+      // 7. Контакты
+      _HomeTileSpec(
+        title: 'Контакты',
+        icon: Icons.call_rounded,
+        accentColor: c.accentText,
+        onTap: () {
+          Navigator.push(
+            context,
+            buildAppPageRoute(const ContactsScreen()),
+          );
+        },
+      ),
+      // 8. Чат поддержки
+      _HomeTileSpec(
+        title: 'Чат поддержки',
+        subtitle: 'Есть вопрос? Напишите нам',
+        icon: Icons.support_agent_rounded,
+        accentColor: c.success,
+        redBadgeCount: _unreadChatCount,
+        onTap: () {
+          Navigator.push(
+            context,
+            buildAppPageRoute(const SupportChatScreen()),
+          );
+        },
+      ),
+      // 9. Отзывы о нас
+      _HomeTileSpec(
+        title: 'Отзывы о нас',
+        icon: Icons.star_rounded,
+        accentColor: c.warning,
+        liveRating: _averageApprovedRating,
+        redBadgeCount: _unreadReviewsCount,
+        onTap: () async {
+          await _markReviewsSeen();
+          if (!mounted) return;
+          await Navigator.push(
+            context,
+            buildAppPageRoute(const ReviewsScreen()),
+          );
+          await _markReviewsSeen();
+        },
+      ),
+      // 10. Профиль
+      _HomeTileSpec(
+        title: 'Профиль',
+        icon: Icons.person_rounded,
+        accentColor: c.accentText,
+        onTap: () {
+          Navigator.push(
+            context,
+            buildAppPageRoute(ProfileScreen(phone: phone)),
+          );
+        },
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final bool isDark = context.isDarkMode;
 
     if (_phone == null || _isLoading) {
       return Scaffold(
@@ -1738,298 +1532,70 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: c.background,
-      resizeToAvoidBottomInset: false,
-      drawer: _buildDrawer(),
       appBar: AppBar(
-        title: _currentIndex == 0
-            ? const BrandMonogram(height: 20, showWordmark: true)
-            : Text(
-                'Профиль',
-                style: AppTheme.displayStyle(fontSize: 19, color: c.textPrimary),
-              ),
+        automaticallyImplyLeading: false,
+        titleSpacing: 16,
+        title: const BrandMonogram(height: 20, showWordmark: true),
         actions: [
           IconButton(
-            tooltip: 'Чат с поддержкой',
-            icon: Badge(
-              isLabelVisible: _unreadChatCount > 0,
-              backgroundColor: c.danger,
-              textColor: Colors.white,
-              label: Text(
-                _unreadChatCount > 99 ? '99+' : '$_unreadChatCount',
-                style: AppTheme.displayStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              child: Icon(
-                _unreadChatCount > 0
-                    ? Icons.chat_bubble_rounded
-                    : Icons.chat_bubble_outline_rounded,
-                color: c.textPrimary,
-                size: 22,
-              ),
+            tooltip: isDark ? 'Светлая тема' : 'Тёмная тема',
+            onPressed: _toggleTheme,
+            icon: Icon(
+              isDark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              color: c.textPrimary,
             ),
-            onPressed: () {
-              Navigator.push(
-                context,
-                buildAppPageRoute(const SupportChatScreen()),
-              );
-            },
           ),
-          StreamBuilder<QuerySnapshot>(
-            stream: _notificationsStream,
-            builder: (context, notifSnap) {
-              int unreadCount = 0;
-              if (notifSnap.hasData) {
-                for (final doc in notifSnap.data!.docs) {
-                  final data = doc.data() as Map<String, dynamic>?;
-                  if (data != null && data['is_read'] != true) {
-                    unreadCount++;
-                  }
-                }
-              }
-              final String badgeText =
-                  unreadCount > 99 ? '99+' : '$unreadCount';
-              return IconButton(
-                tooltip: 'Уведомления',
-                icon: Badge(
-                  isLabelVisible: unreadCount > 0,
-                  backgroundColor: c.danger,
-                  textColor: Colors.white,
-                  label: Text(
-                    badgeText,
-                    style: AppTheme.displayStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                  child: Icon(
-                    unreadCount > 0
-                        ? Icons.notifications_rounded
-                        : Icons.notifications_none_rounded,
-                    color: c.textPrimary,
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    buildAppPageRoute(const NotificationsScreen()),
-                  );
-                },
-              );
-            },
-          ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
       ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          _buildHomeTab(),
-          ProfileScreen(
-            phone: _phone!,
-            maxDiscountPercent: _maxDiscountPercentUI,
-          ),
-        ],
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      floatingActionButton: AnimatedBuilder(
-        animation: storeCart,
-        builder: (_, __) {
-          final int cartCount = storeCart.totalCount;
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              SizedBox(
-                width: 56,
-                height: 56,
-                child: FloatingActionButton(
-                  heroTag: 'home_plus_fab',
-                  elevation: 3,
-                  highlightElevation: 5,
-                  backgroundColor: c.accent,
-                  foregroundColor: Colors.white,
-                  shape: const CircleBorder(),
-                  onPressed: _showCreateActionSheet,
-                  child: const Icon(Icons.add_rounded, size: 30),
-                ),
-              ),
-              if (cartCount > 0)
-                Positioned(
-                  top: -2,
-                  right: -2,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 1.5),
-                      constraints:
-                          const BoxConstraints(minWidth: 18, minHeight: 18),
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: c.accent, width: 1.5),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        cartCount > 99 ? '99+' : '$cartCount',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: c.accentText,
-                          height: 1.0,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-      bottomNavigationBar: BottomAppBar(
-        color: c.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 8,
-        shadowColor: Colors.black.withOpacity(0.18),
-        notchMargin: 6,
-        shape: const CircularNotchedRectangle(),
-        padding: EdgeInsets.zero,
-        height: 60,
-        child: Row(
-          children: [
-            // 1. Главная
-            Expanded(
-              child: InkWell(
-                onTap: () => setState(() => _currentIndex = 0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      _currentIndex == 0
-                          ? Icons.home_rounded
-                          : Icons.home_outlined,
-                      color:
-                          _currentIndex == 0 ? c.accentText : c.textSecondary,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Главная',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color:
-                            _currentIndex == 0 ? c.accentText : c.textSecondary,
-                        fontWeight: _currentIndex == 0
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+      body: SafeArea(
+        top: false,
+        child: ResponsiveBody(
+          preset: ResponsivePreset.form,
+          child: AnimatedBuilder(
+            animation: storeCart,
+            builder: (context, _) {
+              final tiles = _buildTiles(c, storeCart.totalCount);
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final double width = constraints.maxWidth.isFinite
+                      ? constraints.maxWidth
+                      : MediaQuery.sizeOf(context).width;
+                  // Симметричная сетка 5×2: подбираем высоту карточки адаптивно под ширину
+                  final double cardWidth = ((width - 32 - 12) / 2).clamp(130.0, 340.0);
+                  final double desiredHeight = width < 380 ? 124.0 : 128.0;
+                  final double aspectRatio =
+                      (cardWidth / desiredHeight).clamp(1.15, 2.4);
 
-            // Плавный вырез под центральную кнопку «+»
-            const SizedBox(width: 72),
-
-            // 3. Профиль (с красным бейджем/точкой при непрочитанном чате поддержки или обновлении заказа)
-            Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: _unreadOrdersStream,
-                builder: (context, unreadSnap) {
-                  final bool hasUnreadOrder =
-                      unreadSnap.hasData && unreadSnap.data!.docs.isNotEmpty;
-                  final bool hasUnreadChat = _unreadChatCount > 0;
-                  final bool showProfileAlert =
-                      hasUnreadChat || hasUnreadOrder;
-                  return InkWell(
-                    onTap: () => setState(() => _currentIndex = 1),
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Icon(
-                              _currentIndex == 1
-                                  ? Icons.person_rounded
-                                  : Icons.person_outline_rounded,
-                              color: _currentIndex == 1
-                                  ? c.accentText
-                                  : c.textSecondary,
-                            ),
-                            if (showProfileAlert)
-                              Positioned(
-                                top: hasUnreadChat ? -4 : -2,
-                                right: hasUnreadChat ? -7 : -3,
-                                child: hasUnreadChat
-                                    ? Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                          vertical: 1,
-                                        ),
-                                        constraints: const BoxConstraints(
-                                          minWidth: 15,
-                                          minHeight: 15,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: c.danger,
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                          border: Border.all(
-                                            color: c.surface,
-                                            width: 1.2,
-                                          ),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          _unreadChatCount > 99
-                                              ? '99+'
-                                              : '$_unreadChatCount',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w800,
-                                            height: 1.0,
-                                          ),
-                                        ),
-                                      )
-                                    : Container(
-                                        width: 8,
-                                        height: 8,
-                                        decoration: BoxDecoration(
-                                          color: c.danger,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: c.surface,
-                                            width: 1.2,
-                                          ),
-                                        ),
-                                      ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Профиль',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: _currentIndex == 1
-                                ? c.accentText
-                                : c.textSecondary,
-                            fontWeight: _currentIndex == 1
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                        _buildPinnedOrdersSection(),
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: tiles.length,
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: aspectRatio,
                           ),
+                          itemBuilder: (_, index) =>
+                              _buildTileCard(tiles[index]),
                         ),
                       ],
                     ),
                   );
                 },
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
       ),
     );

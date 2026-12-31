@@ -1,37 +1,91 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import 'my_orders_screen.dart';
-import 'bonus_history_screen.dart';
-import 'support_chat_screen.dart';
 import '../login_screen.dart';
-import '../main.dart';
 import '../services/push_navigation_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/client_address_helper.dart';
-import '../utils/debt_helper.dart';
 import '../utils/loyalty_helper.dart';
 import '../utils/store_helper.dart';
-import '../widgets/brand_widgets.dart';
+import '../widgets/client_avatar.dart';
+import '../widgets/responsive_layout.dart';
 
+/// Облегчённый экран «Профиль» (Этап 5.18):
+/// - безопасный аватар-пресет (`avatar_preset` в `clients/{phone}`, без загрузки фото);
+/// - редактируемый никнейм + номер телефона;
+/// - «Мои адреса» (полный мультиадресный функционал 5.16–5.17);
+/// - личные данные с замочком (Пол, Дата рождения, ФИО для актов);
+/// - кнопка «Выход из аккаунта».
 class ProfileScreen extends StatefulWidget {
   final String phone;
-  final int maxDiscountPercent;
 
   const ProfileScreen({
-    Key? key,
+    super.key,
     required this.phone,
-    required this.maxDiscountPercent,
-  }) : super(key: key);
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  
+  late final String _normalizedPhone;
+  late final Stream<DocumentSnapshot> _clientStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _normalizedPhone = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
+    _clientStream = FirebaseFirestore.instance
+        .collection('clients')
+        .doc(_normalizedPhone)
+        .snapshots();
+  }
+
+  // --- ВЫБОР БЕЗОПАСНОГО ПРЕСЕТА АВАТАРА (без загрузки файлов) ---
+  Future<void> _pickAvatarPreset(
+    String? currentPresetKey,
+    String clientName,
+  ) async {
+    final selectedKey = await showAvatarPresetPickerSheet(
+      context: context,
+      currentPresetKey: currentPresetKey,
+      clientName: clientName,
+    );
+    if (selectedKey == null || !mounted) return;
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('clients')
+          .doc(_normalizedPhone)
+          .set(
+        {
+          'avatar_preset': selectedKey,
+          'updated_at': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Аватар обновлён'),
+            backgroundColor: context.appColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Не удалось сохранить аватар: $e'),
+            backgroundColor: context.appColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
   // --- УПРАВЛЕНИЕ НЕСКОЛЬКИМИ АДРЕСАМИ КЛИЕНТА ---
   Future<void> _addClientAddress(List<ClientAddress> currentList) async {
     final added = await showClientAddressEditorDialog(
@@ -49,7 +103,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       await saveClientAddressesList(
         db: FirebaseFirestore.instance,
-        phone: widget.phone,
+        phone: _normalizedPhone,
         addresses: updated,
       );
       if (mounted) {
@@ -89,7 +143,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       await saveClientAddressesList(
         db: FirebaseFirestore.instance,
-        phone: widget.phone,
+        phone: _normalizedPhone,
         addresses: updated,
       );
       if (mounted) {
@@ -156,7 +210,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       await saveClientAddressesList(
         db: FirebaseFirestore.instance,
-        phone: widget.phone,
+        phone: _normalizedPhone,
         addresses: updated,
       );
       if (mounted) {
@@ -256,11 +310,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                         setStateDialog(() => isSaving = true);
                         try {
-                          final docId = normalizeTmPhone(widget.phone) ??
-                              widget.phone.trim();
                           await FirebaseFirestore.instance
                               .collection('clients')
-                              .doc(docId)
+                              .doc(_normalizedPhone)
                               .set(
                             {
                               'name': trimmedName,
@@ -383,11 +435,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         }
                         setStateDialog(() => isSaving = true);
                         try {
-                          final docId = normalizeTmPhone(widget.phone) ??
-                              widget.phone.trim();
                           await FirebaseFirestore.instance
                               .collection('clients')
-                              .doc(docId)
+                              .doc(_normalizedPhone)
                               .set(
                             {
                               'full_name': trimmed,
@@ -432,320 +482,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const Duration(milliseconds: 300), fullNameController.dispose);
   }
 
-  // --- ЛОГИКА ВЫХОДА С ПОДТВЕРЖДЕНИЕМ ---
-  Future<void> _logout() async {
-    final c = context.appColors;
-
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext dialogCtx) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.logout_rounded, color: c.danger),
-              const SizedBox(width: 8),
-              Text(
-                'Выход',
-                style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
-              ),
-            ],
-          ),
-          content: Text(
-            'Вы точно хотите выйти из своего аккаунта?',
-            style: TextStyle(color: c.textSecondary),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.danger,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text('Выйти'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirm != true) return;
-
-    storeCart.clear();
-    await ClientPushNavigationService.instance.clearSession();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('phone');
-    await prefs.remove('client_name');
-    await prefs.remove('user_phone');
-    await prefs.remove('user_name');
-    if (!mounted) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (context) => const LoginScreen()),
-      (route) => false,
-    );
-  }
-
-  // --- ЛОГИКА ПЕРЕВОДА БОНУСОВ ---
-  void _showTransferDialog(int currentBalance) {
-    final c = context.appColors;
-    final phoneController = TextEditingController(text: '+993');
-    final amountController = TextEditingController();
-    bool isTransferring = false;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setStateDialog) {
-          return AlertDialog(
-            title: Text(
-              'Поделиться бонусами',
-              style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Бонусы будут зачислены другу. Если у него нет приложения, они будут «в ожидании» до регистрации.',
-                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: phoneController,
-                  keyboardType: TextInputType.phone,
-                  style: TextStyle(color: c.textPrimary),
-                  decoration: const InputDecoration(
-                    labelText: 'Номер телефона (+993...)',
-                    prefixIcon: Icon(Icons.phone_outlined),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: amountController,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(color: c.textPrimary),
-                  decoration: InputDecoration(
-                    labelText: 'Количество бонусов',
-                    prefixIcon: Icon(Icons.stars_rounded, color: c.accentText),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
-              ),
-              isTransferring
-                  ? SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: c.accent,
-                      ),
-                    )
-                  : ElevatedButton(
-                      onPressed: () async {
-                        final recipientPhone =
-                            normalizeTmPhone(phoneController.text.trim());
-                        final amount =
-                            int.tryParse(amountController.text.trim()) ?? 0;
-
-                        if (recipientPhone == null || amount <= 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: const Text(
-                                'Проверьте номер (+993 + 60–65, 70–72) и сумму'),
-                            backgroundColor: c.danger,
-                          ));
-                          return;
-                        }
-                        if (amount > currentBalance) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: const Text('Недостаточно бонусов'),
-                            backgroundColor: c.danger,
-                          ));
-                          return;
-                        }
-                        final myNormalized =
-                            normalizeTmPhone(widget.phone) ?? widget.phone.trim();
-                        if (recipientPhone == myNormalized) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: const Text(
-                                'Нельзя отправить бонусы самому себе'),
-                            backgroundColor: c.danger,
-                          ));
-                          return;
-                        }
-
-                        setStateDialog(() => isTransferring = true);
-                        await _processTransaction(recipientPhone, amount, ctx);
-                      },
-                      child: const Text('Отправить'),
-                    ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _processTransaction(String recipientPhone, int amount, BuildContext dialogContext) async {
-    final db = FirebaseFirestore.instance;
-    final senderPhone = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
-    final senderRef = db.collection('clients').doc(senderPhone);
-    final recipientRef = db.collection('clients').doc(recipientPhone);
-    final transactionRef = db.collection('bonus_transactions').doc();
-    final senderHistoryRef = senderRef.collection('bonus_history').doc();
-
-    try {
-      String statusText = '';
-      bool isPending = false;
-
-      await db.runTransaction((transaction) async {
-        final senderDoc = await transaction.get(senderRef);
-        final recipientDoc = await transaction.get(recipientRef);
-
-        final int currentBalance = getClientBonuses(senderDoc.data());
-        if (currentBalance < amount) throw Exception('Недостаточно бонусов');
-
-        transaction.update(senderRef, {'bonus_points': currentBalance - amount});
-        transaction.set(senderHistoryRef, {
-          'amount': -amount,
-          'description': 'Перевод другу: $recipientPhone',
-          'created_at': FieldValue.serverTimestamp(),
-        });
-
-        // Важно: проверяем не просто recipientDoc.exists, а что получатель РЕАЛЬНО
-        // зарегистрирован и одобрен в приложении (не оффлайн-заглушка из CRM!)
-        if (recipientDoc.exists && isRegisteredAppClient(recipientDoc.data())) {
-          final int recipientBalance = getClientBonuses(recipientDoc.data());
-          transaction.update(recipientRef, {'bonus_points': recipientBalance + amount});
-
-          final recipientHistoryRef = recipientRef.collection('bonus_history').doc();
-          transaction.set(recipientHistoryRef, {
-            'amount': amount,
-            'description': 'Подарок от $senderPhone',
-            'created_at': FieldValue.serverTimestamp(),
-          });
-
-          transaction.set(transactionRef, {
-            'sender_phone': senderPhone,
-            'recipient_phone': recipientPhone,
-            'amount': amount,
-            'status': 'completed',
-            'type': 'internal',
-            'created_at': FieldValue.serverTimestamp(),
-          });
-          statusText = 'Бонусы успешно переведены!';
-        } else {
-          isPending = true;
-          transaction.set(transactionRef, {
-            'sender_phone': senderPhone,
-            'recipient_phone': recipientPhone,
-            'amount': amount,
-            'status': 'pending',
-            'type': 'referral',
-            'created_at': FieldValue.serverTimestamp(),
-          });
-          statusText = 'Бонусы заморожены. Друг получит их после регистрации в приложении!';
-        }
-      });
-
-      if (mounted) {
-        Navigator.pop(dialogContext);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(statusText), backgroundColor: Colors.green),
-        );
-
-        if (isPending) {
-          final cfg = await loadLoyaltySettings();
-          final smsBody = formatInviteSmsText(
-            cfg['invite_sms_template'] as String?,
-            amount,
-          );
-          final smsUrl = buildSmsUri(recipientPhone, smsBody);
-          if (await canLaunchUrl(smsUrl)) {
-            await launchUrl(smsUrl);
-          }
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(dialogContext);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceFirst('Exception: ', '')),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _confirmCancelPendingTransfer(
-      String txId, String recipientPhone, int amount) async {
-    final c = context.appColors;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          'Отменить перевод?',
-          style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
-        ),
-        content: Text(
-          'Вернуть $amount бонусов, отправленных на номер $recipientPhone, обратно на ваш баланс?',
-          style: TextStyle(color: c.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Нет', style: TextStyle(color: c.textSecondary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: c.warning,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Отменить и вернуть'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
-
-    try {
-      final senderPhone = normalizeTmPhone(widget.phone) ?? widget.phone.trim();
-      final returned = await cancelPendingBonusTransfer(
-        transactionId: txId,
-        senderPhone: senderPhone,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Перевод отменён! Возвращено $returned бонусов.'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceFirst('Exception: ', '')),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  // --- ОКНО ВВОДА ДАННЫХ ПРОФИЛЯ ---
+  // --- ОКНО ВВОДА ЛИЧНЫХ ДАННЫХ ---
   Future<void> _showProfileForm({String currentFullName = ''}) async {
     final c = context.appColors;
     String? selectedGender;
@@ -868,11 +605,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         final trimmedFull = fullNameCtrl.text
                             .trim()
                             .replaceAll(RegExp(r'\s+'), ' ');
-                        final docId = normalizeTmPhone(widget.phone) ??
-                            widget.phone.trim();
                         await FirebaseFirestore.instance
                             .collection('clients')
-                            .doc(docId)
+                            .doc(_normalizedPhone)
                             .set({
                           'gender': selectedGender,
                           'birth_date': formattedDate,
@@ -892,147 +627,63 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Future.delayed(const Duration(milliseconds: 300), fullNameCtrl.dispose);
   }
 
-  // --- ВИДЖЕТ PUNCH-КАРТЫ (динамический цикл из settings/loyalty) ---
-  Widget _buildPunchCard(int refills, int cycle, bool isDark) {
+  // --- ВЫХОД ИЗ АККАУНТА С ПОДТВЕРЖДЕНИЕМ ---
+  Future<void> _logout() async {
     final c = context.appColors;
-    final int safeCycle = cycle >= 2 ? cycle : 5;
-    final int progress = refills % safeCycle;
-    final int completedCards = refills ~/ safeCycle;
-    final bool isNextFree = progress == safeCycle - 1;
 
-    return Card(
-      elevation: 0,
-      color: c.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        side: BorderSide(
-          color: isNextFree ? c.success : c.border,
-          width: isNextFree ? 1.5 : 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.print_outlined,
-                    color: isNextFree ? c.success : c.accentText),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Заправка картриджей',
-                    style: AppTheme.displayStyle(
-                      fontSize: 15.5,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: (isNextFree ? c.success : c.accent).withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$progress / $safeCycle',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                      color: isNextFree ? c.success : c.accentText,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Каждая $safeCycle-я заправка — БЕСПЛАТНО!',
-              style: TextStyle(fontSize: 12, color: c.textSecondary),
-            ),
-            if (isNextFree) ...[
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: c.success,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.card_giftcard, color: Colors.white, size: 20),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Следующая заправка — БЕСПЛАТНО!',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogCtx) {
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.logout_rounded, color: c.danger),
+              const SizedBox(width: 8),
+              Text(
+                'Выход из аккаунта',
+                style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
               ),
             ],
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.spaceBetween,
-              children: List.generate(safeCycle, (index) {
-                final bool isFilled = index < progress;
-                final bool isLast = index == safeCycle - 1;
-                final bool highlightGift = isLast && isNextFree;
-
-                return Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: highlightGift
-                        ? c.success
-                        : (isFilled ? c.accent : c.surfaceSubtle),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: highlightGift
-                          ? c.success
-                          : (isLast ? c.accent : c.border),
-                      width: isLast ? 1.8 : 1,
-                    ),
-                  ),
-                  child: Center(
-                    child: isLast
-                        ? Icon(
-                            Icons.card_giftcard,
-                            color: highlightGift ? Colors.white : c.accentText,
-                            size: 19,
-                          )
-                        : Icon(
-                            Icons.check_rounded,
-                            color: isFilled ? Colors.white : Colors.transparent,
-                            size: 19,
-                          ),
-                  ),
-                );
-              }),
+          ),
+          content: Text(
+            'Вы точно хотите выйти из своего аккаунта?',
+            style: TextStyle(color: c.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Всего заправок: $refills шт. • Закрыто карт: $completedCards',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: c.textSecondary,
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: c.danger,
+                foregroundColor: Colors.white,
               ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Выйти'),
             ),
           ],
-        ),
-      ),
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    storeCart.clear();
+    await ClientPushNavigationService.instance.clearSession();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('phone');
+    await prefs.remove('client_name');
+    await prefs.remove('user_phone');
+    await prefs.remove('user_name');
+    await prefs.remove('last_seen_orders_at');
+    await prefs.remove('last_seen_bonuses_at');
+    await prefs.remove('last_seen_refills_count');
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (context) => const LoginScreen()),
+      (route) => false,
     );
   }
 
@@ -1052,17 +703,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildMenuCard({
+  Widget _buildActionCard({
     required String title,
     required String subtitle,
     required IconData icon,
     required VoidCallback onTap,
-    Color? iconColor,
-    int unreadCount = 0,
-    bool showUnreadDot = false,
   }) {
     final c = context.appColors;
-    final Color effectiveIconColor = iconColor ?? c.accentText;
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
@@ -1075,16 +722,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderRadius: BorderRadius.circular(AppTheme.radiusCard),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4.0),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: ListTile(
             leading: Container(
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: effectiveIconColor.withOpacity(0.11),
+                color: c.accent.withOpacity(0.11),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, color: effectiveIconColor, size: 21),
+              child: Icon(icon, color: c.accentText, size: 21),
             ),
             title: Text(
               title,
@@ -1098,40 +745,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               subtitle,
               style: TextStyle(color: c.textSecondary, fontSize: 12.5),
             ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (unreadCount > 0)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    margin: const EdgeInsets.only(right: 6),
-                    decoration: BoxDecoration(
-                      color: c.danger,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '$unreadCount',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                else if (showUnreadDot)
-                  Container(
-                    width: 9,
-                    height: 9,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: c.danger,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-              ],
-            ),
+            trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
           ),
         ),
       ),
@@ -1140,934 +754,465 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final c = context.appColors;
 
-    return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('clients').doc(widget.phone).snapshots(),
-      builder: (context, snapshot) {
-        String clientName = 'Клиент';
-        String clientFullName = '';
-        int points = 0;
-        int cartridgeRefills = 0;
-        String? gender;
-        String? birthDate;
-        List<ClientAddress> clientAddresses = const [];
+    return Scaffold(
+      backgroundColor: c.background,
+      appBar: AppBar(
+        title: const Text('Профиль'),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ResponsiveBody(
+          preset: ResponsivePreset.form,
+          child: StreamBuilder<DocumentSnapshot>(
+            stream: _clientStream,
+            builder: (context, snapshot) {
+              String clientName = 'Клиент';
+              String clientFullName = '';
+              String? avatarPreset;
+              String? gender;
+              String? birthDate;
+              List<ClientAddress> clientAddresses = const [];
 
-        if (snapshot.hasData && snapshot.data!.exists) {
-          final data = snapshot.data!.data() as Map<String, dynamic>;
-          final rawName = (data['name'] ?? '').toString().trim();
-          if (rawName.isNotEmpty) clientName = rawName;
-          clientFullName = (data['full_name'] ?? '').toString().trim();
-          points = getClientBonuses(data);
-          cartridgeRefills = getClientRefills(data);
-          gender = data['gender'] as String?;
-          birthDate = data['birth_date'] as String?;
-          clientAddresses = parseClientAddresses(data);
-        }
+              if (snapshot.hasData && snapshot.data!.exists) {
+                final data = snapshot.data!.data() as Map<String, dynamic>;
+                final rawName = (data['name'] ?? '').toString().trim();
+                if (rawName.isNotEmpty) clientName = rawName;
+                clientFullName = (data['full_name'] ?? '').toString().trim();
+                avatarPreset = (data['avatar_preset'] ?? '').toString().trim();
+                gender = data['gender'] as String?;
+                birthDate = data['birth_date'] as String?;
+                clientAddresses = parseClientAddresses(data);
+              }
 
-        final String avatarLetter =
-            clientName.isNotEmpty ? clientName.substring(0, 1).toUpperCase() : 'M';
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ШАПКА АККАУНТА: Имя/никнейм (свободно редактируемое) и телефон
-              Material(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  onTap: () => _showEditNameDialog(clientName),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                      border: Border.all(color: c.border, width: 1),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: c.accent.withOpacity(0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            avatarLetter,
-                            style: AppTheme.displayStyle(
-                              fontSize: 20,
-                              color: c.accentText,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                clientName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.displayStyle(
-                                  fontSize: 16.5,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                widget.phone,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Изменить имя / никнейм',
-                          onPressed: () => _showEditNameDialog(clientName),
-                          icon: Icon(
-                            Icons.edit_outlined,
-                            color: c.accentText,
-                            size: 20,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // КАРТОЧКА БАЛАНСА БОНУСОВ (адаптивная для Light/Dark, без переполнения на 360px)
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      c.surface,
-                      Color.alphaBlend(
-                        c.accent.withOpacity(isDark ? 0.11 : 0.06),
-                        c.surface,
-                      ),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  border: Border.all(
-                    color: c.accent.withOpacity(isDark ? 0.45 : 0.35),
-                    width: 1.2,
-                  ),
-                ),
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const BrandMonogram(height: 16),
-                            const SizedBox(width: 8),
-                            Text(
-                              'BONUS',
-                              style: AppTheme.displayStyle(
-                                fontSize: 12,
-                                color: c.textSecondary,
-                                letterSpacing: 1.6,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Icon(Icons.stars_rounded,
-                            color: c.accentText, size: 22),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Ваш баланс бонусов:',
-                      style: TextStyle(color: c.textSecondary, fontSize: 13),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$points бонусов',
-                      style: AppTheme.displayStyle(
-                        fontSize: 28,
-                        color: c.textPrimary,
-                      ),
-                    ),
-                    if (widget.maxDiscountPercent > 0) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Оплата бонусами до ${widget.maxDiscountPercent}%',
-                        style: TextStyle(
-                          color: c.accentText,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Material(
-                            color: c.accent,
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusControl),
-                            child: InkWell(
-                              onTap: () => _showTransferDialog(points),
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusControl),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 10),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.card_giftcard_rounded,
-                                        color: Colors.white, size: 16),
-                                    SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        'Перевести',
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Material(
-                            color: c.surfaceSubtle,
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusControl),
-                            child: InkWell(
-                              onTap: () => Navigator.push(
-                                context,
-                                buildAppPageRoute(
-                                  BonusHistoryScreen(phone: widget.phone),
-                                ),
-                              ),
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusControl),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 10),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(
-                                      AppTheme.radiusControl),
-                                  border: Border.all(color: c.border, width: 1),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        'История',
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: c.textPrimary,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Icon(Icons.chevron_right_rounded,
-                                        color: c.textSecondary, size: 17),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // БЛОК ОЖИДАЮЩИХ ПЕРЕВОДОВ (сразу под карточкой M-SERVICE BONUS; 1 where + фильтр в памяти)
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('bonus_transactions')
-                    .where('sender_phone',
-                        isEqualTo:
-                            normalizeTmPhone(widget.phone) ?? widget.phone)
-                    .snapshots(),
-                builder: (context, pendingSnapshot) {
-                  if (!pendingSnapshot.hasData) return const SizedBox.shrink();
-                  final pendingDocs = pendingSnapshot.data!.docs
-                      .where((doc) =>
-                          ((doc.data() as Map<String, dynamic>)['status'] ?? '')
-                              .toString() ==
-                          'pending')
-                      .toList();
-                  if (pendingDocs.isEmpty) return const SizedBox.shrink();
-
-                  pendingDocs.sort((a, b) {
-                    final aTs = (a.data() as Map<String, dynamic>)['created_at']
-                        as Timestamp?;
-                    final bTs = (b.data() as Map<String, dynamic>)['created_at']
-                        as Timestamp?;
-                    if (aTs == null && bTs == null) return 0;
-                    if (aTs == null) return 1;
-                    if (bTs == null) return -1;
-                    return bTs.compareTo(aTs);
-                  });
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Бонусы в пути (ждут регистрации друга):',
-                        style: TextStyle(
-                          color: c.warning,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      ...pendingDocs.map((doc) {
-                        final data = doc.data() as Map<String, dynamic>;
-                        final recPhone = (data['recipient_phone'] ?? '').toString();
-                        final amount = ((data['amount'] ?? 0) as num).toInt();
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: c.warning.withOpacity(isDark ? 0.14 : 0.08),
-                            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                            border: Border.all(
-                              color: c.warning.withOpacity(0.45),
-                              width: 1,
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.access_time_filled,
-                                            color: c.warning, size: 18),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            'Для $recPhone',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 13,
-                                              color: c.textPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Text(
-                                    '$amount бонусов',
-                                    style: AppTheme.displayStyle(
-                                      fontSize: 14,
-                                      color: c.warning,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton.icon(
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: c.danger,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  onPressed: () => _confirmCancelPendingTransfer(
-                                      doc.id, recPhone, amount),
-                                  icon: const Icon(Icons.undo_rounded, size: 16),
-                                  label: const Text(
-                                    'Отменить и вернуть',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w600, fontSize: 12),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      const SizedBox(height: 16),
-                    ],
-                  );
-                },
-              ),
-
-              // БАННЕР НЕЗАКРЫТОГО ДОЛГА (если есть заказы с долгом > 0)
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('orders')
-                    .where('phone', isEqualTo: widget.phone)
-                    .snapshots(),
-                builder: (context, debtSnap) {
-                  if (!debtSnap.hasData) return const SizedBox.shrink();
-                  double totalDebt = 0;
-                  int debtCount = 0;
-                  for (final d in debtSnap.data!.docs) {
-                    final dMap = d.data() as Map<String, dynamic>;
-                    if (dMap['status'] != 'completed') continue;
-                    final val = getOrderDebt(dMap);
-                    if (val > 0) {
-                      totalDebt += val;
-                      debtCount++;
-                    }
-                  }
-                  if (totalDebt <= 0) return const SizedBox.shrink();
-
-                  return GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      buildAppPageRoute(const MyOrdersScreen()),
-                    ),
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(14),
+                    // 1. АВАТАР-ПРЕСЕТ + НИКНЕЙМ + ТЕЛЕФОН
+                    Container(
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: c.danger.withOpacity(isDark ? 0.16 : 0.08),
+                        color: c.surface,
                         borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                        border: Border.all(
-                            color: c.danger.withOpacity(0.55), width: 1.2),
+                        border: Border.all(color: c.border, width: 1),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.warning_amber_rounded,
-                              color: c.danger, size: 26),
-                          const SizedBox(width: 12),
+                          ClientAvatar(
+                            presetKey: avatarPreset,
+                            clientName: clientName,
+                            size: 62,
+                            showEditBadge: true,
+                            onTap: () =>
+                                _pickAvatarPreset(avatarPreset, clientName),
+                          ),
+                          const SizedBox(width: 14),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'К оплате: ${formatOrderAmount(totalDebt)} TMT',
-                                  style: AppTheme.displayStyle(
-                                    fontSize: 15,
-                                    color: c.danger,
-                                  ),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _showEditNameDialog(clientName),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      clientName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTheme.displayStyle(
+                                        fontSize: 17.5,
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      _normalizedPhone,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Нажмите на аватар для выбора значка',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: c.accentText,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                Text(
-                                  'Заказов к оплате: $debtCount • Нажмите для деталей',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                          Icon(Icons.chevron_right_rounded, color: c.danger),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-
-              // КАРТА ЗАПРАВОК (динамический цикл из settings/loyalty)
-              StreamBuilder<DocumentSnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('settings')
-                    .doc('loyalty')
-                    .snapshots(),
-                builder: (context, loyaltySnap) {
-                  int punchCycle = 5;
-                  if (loyaltySnap.hasData && loyaltySnap.data!.exists) {
-                    final lData =
-                        loyaltySnap.data!.data() as Map<String, dynamic>?;
-                    final raw = ((lData?['punch_cycle'] ?? 5) as num).toInt();
-                    if (raw >= 2) punchCycle = raw;
-                  }
-                  return _buildPunchCard(cartridgeRefills, punchCycle, isDark);
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // === РАЗДЕЛ: ЛИЧНОЕ ===
-              _buildSectionTitle('ЛИЧНОЕ'),
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('orders')
-                    .where('phone', isEqualTo: widget.phone)
-                    .where('has_unread_update', isEqualTo: true)
-                    .snapshots(),
-                builder: (context, orderSnap) {
-                  final int unreadOrders =
-                      orderSnap.hasData ? orderSnap.data!.docs.length : 0;
-                  return _buildMenuCard(
-                    title: 'Мои заказы и гарантии',
-                    subtitle: 'Статусы, чеки и электронная гарантия',
-                    icon: Icons.receipt_long_outlined,
-                    unreadCount: unreadOrders,
-                    onTap: () => Navigator.push(
-                      context,
-                      buildAppPageRoute(const MyOrdersScreen()),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              _buildMenuCard(
-                title: 'Бонусы и переводы',
-                subtitle: 'История начислений и списаний',
-                icon: Icons.stars_outlined,
-                onTap: () => Navigator.push(
-                  context,
-                  buildAppPageRoute(BonusHistoryScreen(phone: widget.phone)),
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // МОИ АДРЕСА (единая строка + «Найти на карте» + добавление/редактирование/удаление)
-              Card(
-                elevation: 0,
-                margin: EdgeInsets.zero,
-                color: c.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  side: BorderSide(color: c.border, width: 1),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: c.accent.withOpacity(0.11),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              Icons.location_on_outlined,
+                          IconButton(
+                            tooltip: 'Изменить имя / никнейм',
+                            onPressed: () => _showEditNameDialog(clientName),
+                            icon: Icon(
+                              Icons.edit_outlined,
                               color: c.accentText,
                               size: 20,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Мои адреса',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      if (clientAddresses.isEmpty)
-                        Text(
-                          'Сохранённых адресов пока нет. Добавьте адрес, чтобы быстро выбирать его при заказе.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: c.textSecondary,
-                          ),
-                        )
-                      else
-                        ...List.generate(clientAddresses.length, (idx) {
-                          final addr = clientAddresses[idx];
-                          return Padding(
-                            padding: EdgeInsets.only(
-                              bottom: idx == clientAddresses.length - 1 ? 0 : 8,
+                    ),
+                    const SizedBox(height: 18),
+
+                    // 2. МОИ АДРЕСА (мультиадресный функционал 5.16–5.17)
+                    _buildSectionTitle('МОИ АДРЕСА'),
+                    Card(
+                      elevation: 0,
+                      margin: EdgeInsets.zero,
+                      color: c.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusCard),
+                        side: BorderSide(color: c.border, width: 1),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: c.accent.withOpacity(0.11),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    Icons.location_on_outlined,
+                                    color: c.accentText,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Мои адреса',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            child: ClientAddressRow(
-                              item: addr,
-                              leading: const Icon(
-                                Icons.location_on,
-                                size: 18,
-                                color: Colors.redAccent,
-                              ),
-                              trailing: PopupMenuButton<String>(
-                                padding: EdgeInsets.zero,
-                                icon: Icon(
-                                  Icons.more_vert_rounded,
-                                  size: 19,
+                            const SizedBox(height: 10),
+                            if (clientAddresses.isEmpty)
+                              Text(
+                                'Сохранённых адресов пока нет. Добавьте адрес, чтобы быстро выбирать его при заказе.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
                                   color: c.textSecondary,
                                 ),
-                                onSelected: (action) {
-                                  if (action == 'edit') {
-                                    _editClientAddress(clientAddresses, idx);
-                                  } else if (action == 'delete') {
-                                    _deleteClientAddress(clientAddresses, idx);
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  const PopupMenuItem(
-                                    value: 'edit',
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.edit_outlined, size: 18),
-                                        SizedBox(width: 8),
-                                        Text('Редактировать'),
+                              )
+                            else
+                              ...List.generate(clientAddresses.length, (idx) {
+                                final addr = clientAddresses[idx];
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: idx == clientAddresses.length - 1
+                                        ? 0
+                                        : 8,
+                                  ),
+                                  child: ClientAddressRow(
+                                    item: addr,
+                                    leading: const Icon(
+                                      Icons.location_on,
+                                      size: 18,
+                                      color: Colors.redAccent,
+                                    ),
+                                    trailing: PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(
+                                        Icons.more_vert_rounded,
+                                        size: 19,
+                                        color: c.textSecondary,
+                                      ),
+                                      onSelected: (action) {
+                                        if (action == 'edit') {
+                                          _editClientAddress(
+                                              clientAddresses, idx);
+                                        } else if (action == 'delete') {
+                                          _deleteClientAddress(
+                                              clientAddresses, idx);
+                                        }
+                                      },
+                                      itemBuilder: (_) => [
+                                        const PopupMenuItem(
+                                          value: 'edit',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.edit_outlined,
+                                                  size: 18),
+                                              SizedBox(width: 8),
+                                              Text('Редактировать'),
+                                            ],
+                                          ),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 18,
+                                                color: c.danger,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                'Удалить',
+                                                style:
+                                                    TextStyle(color: c.danger),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 18,
-                                          color: c.danger,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          'Удалить',
-                                          style: TextStyle(color: c.danger),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }),
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: c.accentText,
-                            side: BorderSide(color: c.accent.withOpacity(0.55)),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () => _addClientAddress(clientAddresses),
-                          icon: const Icon(
-                            Icons.add_location_alt_outlined,
-                            size: 17,
-                          ),
-                          label: const Text(
-                            '+ Добавить адрес',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // Личные данные (пол, дата рождения и необязательное ФИО для актов — с замочком после сохранения)
-              if (gender == null || birthDate == null) ...[
-                _buildMenuCard(
-                  title: 'Заполнить личные данные',
-                  subtitle: 'Пол, дата рождения (подарки) и ФИО для актов',
-                  icon: Icons.person_add_alt_1_outlined,
-                  onTap: () =>
-                      _showProfileForm(currentFullName: clientFullName),
-                ),
-                const SizedBox(height: 8),
-                if (clientFullName.isEmpty)
-                  _buildMenuCard(
-                    title: 'ФИО для актов (необязательно)',
-                    subtitle:
-                        'Только для PDF-актов • после сохранения изменить нельзя',
-                    icon: Icons.badge_outlined,
-                    onTap: _showFullNameOnceDialog,
-                  )
-                else
-                  Card(
-                    elevation: 0,
-                    margin: EdgeInsets.zero,
-                    color: c.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                      side: BorderSide(color: c.border, width: 1),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16.0, vertical: 12.0),
-                      child: Row(
-                        children: [
-                          Icon(Icons.badge_outlined,
-                              color: c.accentText, size: 20),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'ФИО для актов: $clientFullName',
-                              style:
-                                  TextStyle(fontSize: 14, color: c.textPrimary),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Icon(Icons.lock_outline,
-                              size: 15, color: c.textSecondary),
-                        ],
-                      ),
-                    ),
-                  ),
-              ] else
-                Card(
-                  elevation: 0,
-                  margin: EdgeInsets.zero,
-                  color: c.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                    side: BorderSide(color: c.border, width: 1),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16.0, vertical: 12.0),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.person_outline,
-                                color: c.accentText, size: 20),
-                            const SizedBox(width: 12),
-                            Text('Пол: $gender',
-                                style: TextStyle(
-                                    fontSize: 14, color: c.textPrimary)),
-                            const Spacer(),
-                            Icon(Icons.lock_outline,
-                                size: 15, color: c.textSecondary),
-                          ],
-                        ),
-                        Divider(height: 20, color: c.border),
-                        Row(
-                          children: [
-                            Icon(Icons.cake_outlined,
-                                color: c.accentText, size: 20),
-                            const SizedBox(width: 12),
-                            Text('Дата рождения: $birthDate',
-                                style: TextStyle(
-                                    fontSize: 14, color: c.textPrimary)),
-                            const Spacer(),
-                            Icon(Icons.lock_outline,
-                                size: 15, color: c.textSecondary),
-                          ],
-                        ),
-                        Divider(height: 20, color: c.border),
-                        if (clientFullName.isNotEmpty)
-                          Row(
-                            children: [
-                              Icon(Icons.badge_outlined,
-                                  color: c.accentText, size: 20),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  'ФИО для актов: $clientFullName',
+                                );
+                              }),
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: c.accentText,
+                                  side: BorderSide(
+                                      color: c.accent.withOpacity(0.55)),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () =>
+                                    _addClientAddress(clientAddresses),
+                                icon: const Icon(
+                                  Icons.add_location_alt_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text(
+                                  '+ Добавить адрес',
                                   style: TextStyle(
-                                      fontSize: 14, color: c.textPrimary),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Icon(Icons.lock_outline,
-                                  size: 15, color: c.textSecondary),
-                            ],
-                          )
-                        else
-                          InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: _showFullNameOnceDialog,
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 2.0),
-                              child: Row(
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // 3. ЛИЧНЫЕ ДАННЫЕ С ЗАМОЧКОМ (Пол, Дата рождения, ФИО для актов)
+                    _buildSectionTitle('ЛИЧНЫЕ ДАННЫЕ'),
+                    if (gender == null || birthDate == null) ...[
+                      _buildActionCard(
+                        title: 'Заполнить личные данные',
+                        subtitle: 'Пол, дата рождения (подарки) и ФИО для актов',
+                        icon: Icons.person_add_alt_1_outlined,
+                        onTap: () =>
+                            _showProfileForm(currentFullName: clientFullName),
+                      ),
+                      const SizedBox(height: 8),
+                      if (clientFullName.isEmpty)
+                        _buildActionCard(
+                          title: 'ФИО для актов (необязательно)',
+                          subtitle:
+                              'Только для PDF-актов • после сохранения изменить нельзя',
+                          icon: Icons.badge_outlined,
+                          onTap: _showFullNameOnceDialog,
+                        )
+                      else
+                        Card(
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: c.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusCard),
+                            side: BorderSide(color: c.border, width: 1),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
+                            child: Row(
+                              children: [
+                                Icon(Icons.badge_outlined,
+                                    color: c.accentText, size: 20),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'ФИО для актов: $clientFullName',
+                                    style: TextStyle(
+                                        fontSize: 14, color: c.textPrimary),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Icon(Icons.lock_outline,
+                                    size: 15, color: c.textSecondary),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ] else
+                      Card(
+                        elevation: 0,
+                        margin: EdgeInsets.zero,
+                        color: c.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusCard),
+                          side: BorderSide(color: c.border, width: 1),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                          child: Column(
+                            children: [
+                              Row(
                                 children: [
-                                  Icon(Icons.badge_outlined,
+                                  Icon(Icons.person_outline,
                                       color: c.accentText, size: 20),
                                   const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                  Text(
+                                    'Пол: $gender',
+                                    style: TextStyle(
+                                        fontSize: 14, color: c.textPrimary),
+                                  ),
+                                  const Spacer(),
+                                  Icon(Icons.lock_outline,
+                                      size: 15, color: c.textSecondary),
+                                ],
+                              ),
+                              Divider(height: 20, color: c.border),
+                              Row(
+                                children: [
+                                  Icon(Icons.cake_outlined,
+                                      color: c.accentText, size: 20),
+                                  const SizedBox(width: 12),
+                                  Text(
+                                    'Дата рождения: $birthDate',
+                                    style: TextStyle(
+                                        fontSize: 14, color: c.textPrimary),
+                                  ),
+                                  const Spacer(),
+                                  Icon(Icons.lock_outline,
+                                      size: 15, color: c.textSecondary),
+                                ],
+                              ),
+                              Divider(height: 20, color: c.border),
+                              if (clientFullName.isNotEmpty)
+                                Row(
+                                  children: [
+                                    Icon(Icons.badge_outlined,
+                                        color: c.accentText, size: 20),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        'ФИО для актов: $clientFullName',
+                                        style: TextStyle(
+                                            fontSize: 14, color: c.textPrimary),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Icon(Icons.lock_outline,
+                                        size: 15, color: c.textSecondary),
+                                  ],
+                                )
+                              else
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: _showFullNameOnceDialog,
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
+                                    child: Row(
                                       children: [
-                                        Text(
-                                          'ФИО для актов (необязательно)',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                            color: c.accentText,
+                                        Icon(Icons.badge_outlined,
+                                            color: c.accentText, size: 20),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'ФИО для актов (необязательно)',
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: c.accentText,
+                                                ),
+                                              ),
+                                              Text(
+                                                'Для PDF-актов • после сохранения изменить нельзя',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: c.textSecondary,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                        Text(
-                                          'Для PDF-актов • после сохранения изменить нельзя',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: c.textSecondary,
-                                          ),
-                                        ),
+                                        Icon(Icons.chevron_right_rounded,
+                                            size: 20, color: c.textSecondary),
                                       ],
                                     ),
                                   ),
-                                  Icon(Icons.chevron_right_rounded,
-                                      size: 20, color: c.textSecondary),
-                                ],
-                              ),
-                            ),
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
-                  ),
-                ),
+                        ),
+                      ),
 
-              const SizedBox(height: 20),
+                    const SizedBox(height: 24),
 
-              // === РАЗДЕЛ: ПОМОЩЬ ===
-              _buildSectionTitle('ПОМОЩЬ'),
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('chat_rooms')
-                    .where('participants', arrayContains: widget.phone)
-                    .snapshots(),
-                builder: (context, chatSnap) {
-                  int unreadChat = 0;
-                  if (chatSnap.hasData) {
-                    for (final doc in chatSnap.data!.docs) {
-                      final d = doc.data() as Map<String, dynamic>;
-                      final cnt = ((d['unread_count'] ?? 0) as num).toInt();
-                      if (cnt > 0 && d['last_sender'] != widget.phone) {
-                        unreadChat += cnt;
-                      }
-                    }
-                  }
-                  return _buildMenuCard(
-                    title: 'Чат с поддержкой',
-                    subtitle: 'Написать специалисту MService',
-                    icon: Icons.chat_bubble_outline_rounded,
-                    unreadCount: unreadChat,
-                    onTap: () => Navigator.push(
-                      context,
-                      buildAppPageRoute(const SupportChatScreen()),
+                    // 4. КНОПКА ВЫХОДА ИЗ АККАУНТА
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.danger,
+                          side: BorderSide(color: c.danger.withOpacity(0.45)),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusControl),
+                          ),
+                        ),
+                        onPressed: _logout,
+                        icon: Icon(Icons.logout_rounded,
+                            color: c.danger, size: 20),
+                        label: Text(
+                          'Выход из аккаунта',
+                          style: TextStyle(
+                            color: c.danger,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
                     ),
-                  );
-                },
-              ),
-
-              const SizedBox(height: 20),
-
-              // === РАЗДЕЛ: НАСТРОЙКИ ===
-              _buildSectionTitle('НАСТРОЙКИ'),
-              Card(
-                elevation: 0,
-                margin: EdgeInsets.zero,
-                color: c.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  side: BorderSide(color: c.border, width: 1),
+                  ],
                 ),
-                child: SwitchListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                  ),
-                  title: Text(
-                    'Тёмная тема',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Оформление приложения',
-                    style: TextStyle(color: c.textSecondary, fontSize: 12.5),
-                  ),
-                  secondary: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: c.accent.withOpacity(0.11),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      isDark
-                          ? Icons.dark_mode_outlined
-                          : Icons.light_mode_outlined,
-                      color: c.accentText,
-                    ),
-                  ),
-                  value: isDark,
-                  onChanged: (val) async {
-                    themeNotifier.value =
-                        val ? ThemeMode.dark : ThemeMode.light;
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.setBool('is_dark_theme', val);
-                  },
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: c.danger,
-                    side: BorderSide(color: c.danger.withOpacity(0.45)),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppTheme.radiusControl),
-                    ),
-                  ),
-                  onPressed: _logout,
-                  icon: Icon(Icons.logout_rounded, color: c.danger, size: 20),
-                  label: Text(
-                    'Выйти',
-                    style: TextStyle(
-                      color: c.danger,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-            ],
+              );
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
-
