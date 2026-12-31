@@ -218,7 +218,7 @@ class _CartScreenState extends State<CartScreen> {
       _setSelectedBonuses(
         maxAllowed,
         maxAllowed,
-        hint: 'Максимум для этого заказа: $maxAllowed бонусов',
+        hint: 'Максимум для этого заказа: $maxAllowed TMT',
       );
     } else {
       setState(() {
@@ -1049,7 +1049,7 @@ class _CartScreenState extends State<CartScreen> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  'Баланс: $_clientBonuses • Можно списать до $maxAllowed (${_maxDiscountPercent == 100 ? 'до 100%' : 'до $_maxDiscountPercent%'})',
+                                  'Баланс: $_clientBonuses TMT • Можно списать до $maxAllowed TMT (${_maxDiscountPercent == 100 ? 'до 100%' : 'до $_maxDiscountPercent%'})',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: c.textSecondary,
@@ -1100,9 +1100,9 @@ class _CartScreenState extends State<CartScreen> {
                                               ),
                                               decoration: InputDecoration(
                                                 labelText:
-                                                    'Сколько бонусов списать',
+                                                    'Списать бонусами (TMT)',
                                                 isDense: true,
-                                                suffixText: 'из $maxAllowed',
+                                                suffixText: 'из $maxAllowed TMT',
                                               ),
                                             ),
                                           ),
@@ -1143,7 +1143,7 @@ class _CartScreenState extends State<CartScreen> {
                                           ),
                                         ),
                                       Text(
-                                        'Останется на счету: $remainingBonuses бонусов',
+                                        'Останется на счету: $remainingBonuses TMT',
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: c.textSecondary,
@@ -1190,10 +1190,10 @@ class _CartScreenState extends State<CartScreen> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text('Оплата бонусами:',
+                                  Text('Бонусами:',
                                       style: TextStyle(color: c.warning)),
                                   Text(
-                                    '−$bonusesToUse',
+                                    '−$bonusesToUse TMT',
                                     style: AppTheme.displayStyle(
                                       fontSize: 15,
                                       color: c.warning,
@@ -1204,7 +1204,7 @@ class _CartScreenState extends State<CartScreen> {
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Text(
-                                  'Останется на счету: $remainingBonuses бонусов',
+                                  'Останется на счету: $remainingBonuses TMT',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: c.textSecondary,

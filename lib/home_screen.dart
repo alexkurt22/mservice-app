@@ -583,7 +583,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Вам зачислено $claimed подарочных бонусов от друзей! 🎉',
+            'Вам зачислено $claimed TMT подарочных бонусов от друзей! 🎉',
           ),
           backgroundColor: c.success,
           duration: const Duration(seconds: 5),

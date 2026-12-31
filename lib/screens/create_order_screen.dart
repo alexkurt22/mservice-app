@@ -10,6 +10,7 @@ import '../utils/loyalty_helper.dart';
 import '../utils/map_url_helper.dart';
 import '../utils/order_number_helper.dart';
 import '../widgets/brand_widgets.dart';
+import '../widgets/responsive_layout.dart';
 import 'map_picker_screen.dart';
 import 'support_chat_screen.dart';
 
@@ -37,12 +38,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   // --- СПОСОБ ОПЛАТЫ ---
   String _selectedPaymentMethod = 'Наличные';
-  final List<String> _paymentMethods = [
+  final List<String> _paymentMethods = const [
     'Наличные',
     'Банковская карта',
     'Перечисление',
-    'Оплата бонусами'
   ];
+
+  // --- СПИСАНИЕ БОНУСОВ В УСЛУГАХ ---
+  int _clientBonuses = 0;
+  int _maxDiscountPercent = 100;
+  bool _useBonusesRequested = false;
 
   bool _isLoading = false;
   String _clientPhone = '';
@@ -141,7 +146,18 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final rawPhone = (prefs.getString('phone') ?? '').trim();
-      if (rawPhone.isEmpty) return;
+      final loyaltyCfg = await loadLoyaltySettings();
+      final int maxPct =
+          ((loyaltyCfg['max_discount_percent'] ?? 100) as num)
+              .toInt()
+              .clamp(0, 100);
+
+      if (rawPhone.isEmpty) {
+        if (mounted) {
+          setState(() => _maxDiscountPercent = maxPct);
+        }
+        return;
+      }
       final phone = normalizeTmPhone(rawPhone) ?? rawPhone;
 
       final doc = await FirebaseFirestore.instance
@@ -149,9 +165,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           .doc(phone)
           .get();
       if (mounted) {
-        final parsed = doc.exists ? parseClientAddresses(doc.data()) : const <ClientAddress>[];
+        final data = doc.exists ? doc.data() : null;
+        final parsed = data != null
+            ? parseClientAddresses(data)
+            : const <ClientAddress>[];
+        final bonuses = getClientBonuses(data);
         setState(() {
           _clientPhone = phone;
+          _clientBonuses = bonuses;
+          _maxDiscountPercent = maxPct;
           _savedAddresses = parsed;
           if (parsed.isNotEmpty) {
             final first = parsed.first;
@@ -391,6 +413,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
           ? _problemController.text.trim()
           : 'Фото поломки ($effectiveDeviceType)';
 
+      final bool useBonusesRequested = _useBonusesRequested &&
+          _clientBonuses > 0 &&
+          _maxDiscountPercent > 0;
+
       final Map<String, dynamic> orderData = {
         'client_name': clientName,
         'phone': phone,
@@ -403,6 +429,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         'device_type': effectiveDeviceType,
         'problem': problemText,
         'payment_method': _selectedPaymentMethod,
+        'use_bonuses_requested': useBonusesRequested,
+        if (useBonusesRequested) 'max_bonus_percent': _maxDiscountPercent,
         'status': 'new',
         'source': 'online',
         'is_offline': false,
@@ -570,65 +598,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   IconData _getPaymentIcon(String method) {
     if (method.contains('карта')) return Icons.credit_card;
     if (method.contains('Перечисление')) return Icons.account_balance;
-    if (method.contains('бонус')) return Icons.stars_rounded;
     return Icons.payments;
   }
 
   void _onPaymentMethodSelected(String method) {
-    if (method == 'Перечисление') {
-      final c = context.appColors;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.info_outline_rounded, color: c.warning, size: 26),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Оплата перечислением',
-                  style: AppTheme.displayStyle(
-                    fontSize: 17,
-                    color: c.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            'Для оплаты перечислением вам требуется предварительно связаться с администрацией.\n\nОбратите внимание: цены могут отличаться, и мы работаем по предоплате.',
-            style: TextStyle(
-              color: c.textSecondary,
-              height: 1.5,
-              fontSize: 14.5,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                setState(() => _selectedPaymentMethod = 'Наличные');
-              },
-              child: Text('Отмена', style: TextStyle(color: c.textSecondary)),
-            ),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                setState(() => _selectedPaymentMethod = 'Перечисление');
-                Navigator.push(
-                  context,
-                  buildAppPageRoute(const SupportChatScreen()),
-                );
-              },
-              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-              label: const Text('Связаться в чате'),
-            ),
-          ],
-        ),
-      );
-    } else {
-      setState(() => _selectedPaymentMethod = method);
-    }
+    setState(() => _selectedPaymentMethod = method);
   }
 
   @override
@@ -642,8 +616,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16.0, 20.0, 16.0, 28.0),
+        child: ResponsiveBody(
+          preset: ResponsivePreset.form,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16.0, 20.0, 16.0, 28.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1058,6 +1034,120 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               }).toList(),
             ),
 
+            // Компактная подсказка для «Перечисление»
+            if (_selectedPaymentMethod == 'Перечисление') ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: c.accentText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Оплата по счёту (предоплата). Уточните детали с администратором',
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.38,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.accentText,
+                          side: BorderSide(color: c.accent.withOpacity(0.55)),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            buildAppPageRoute(const SupportChatScreen()),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          'Написать в чат',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            // --- БЛОК 3.5: ТУМБЛЕР СПИСАНИЯ БОНУСОВ (скрыт при балансе <= 0) ---
+            if (_clientBonuses > 0 && _maxDiscountPercent > 0) ...[
+              const SizedBox(height: 16),
+              Card(
+                elevation: 0,
+                margin: EdgeInsets.zero,
+                color: c.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                  side: BorderSide(
+                    color: _useBonusesRequested ? c.accent : c.border,
+                    width: _useBonusesRequested ? 1.4 : 1,
+                  ),
+                ),
+                child: SwitchListTile(
+                  secondary: Icon(
+                    Icons.stars_rounded,
+                    color: c.warning,
+                    size: 26,
+                  ),
+                  title: Text(
+                    'Списать бонусы',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'У вас $_clientBonuses TMT — можно списать до $_maxDiscountPercent% от итоговой суммы заказа после оценки мастера',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                  value: _useBonusesRequested,
+                  onChanged: _isLoading
+                      ? null
+                      : (val) => setState(() => _useBonusesRequested = val),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 28),
 
             // --- КНОПКА ОТПРАВКИ ---
@@ -1069,6 +1159,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             ),
             const SizedBox(height: 12),
           ],
+        ),
         ),
         ),
       ),

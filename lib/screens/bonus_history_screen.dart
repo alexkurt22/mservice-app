@@ -122,10 +122,10 @@ class BonusHistoryScreen extends StatelessWidget {
                           )
                         : null,
                     trailing: Text(
-                      isPositive ? '+$amount' : amount.toString(),
+                      isPositive ? '+$amount TMT' : '$amount TMT',
                       style: AppTheme.displayStyle(
                         fontWeight: FontWeight.w800,
-                        fontSize: 16,
+                        fontSize: 15,
                         color: opColor,
                       ),
                     ),

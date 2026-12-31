@@ -96,7 +96,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
                     keyboardType: TextInputType.number,
                     style: TextStyle(color: c.textPrimary),
                     decoration: InputDecoration(
-                      labelText: 'Количество бонусов',
+                      labelText: 'Сумма перевода (TMT)',
                       prefixIcon: Icon(Icons.stars_rounded, color: c.accentText),
                     ),
                   ),
@@ -290,7 +290,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
           style: AppTheme.displayStyle(fontSize: 18, color: c.textPrimary),
         ),
         content: Text(
-          'Вернуть $amount бонусов, отправленных на номер $recipientPhone, обратно на ваш баланс?',
+          'Вернуть $amount TMT, отправленных на номер $recipientPhone, обратно на ваш баланс?',
           style: TextStyle(color: c.textSecondary),
         ),
         actions: [
@@ -319,7 +319,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Перевод отменён! Возвращено $returned бонусов.'),
+            content: Text('Перевод отменён! Возвращено $returned TMT.'),
             backgroundColor: c.success,
           ),
         );
@@ -617,7 +617,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 Text(
-                                  'Ваш баланс бонусов:',
+                                  'Ваши бонусы:',
                                   style: TextStyle(
                                     color: c.textSecondary,
                                     fontSize: 13,
@@ -625,7 +625,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '$points бонусов',
+                                  '$points TMT',
                                   style: AppTheme.displayStyle(
                                     fontSize: 30,
                                     color: c.textPrimary,
@@ -634,7 +634,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
                                 if (maxDiscount > 0) ...[
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Оплата бонусами до $maxDiscount%',
+                                    'Вы можете оплатить бонусами до $maxDiscount% от цены заказа',
                                     style: TextStyle(
                                       color: c.accentText,
                                       fontSize: 12.5,
@@ -765,7 +765,7 @@ class _BonusesScreenState extends State<BonusesScreen> {
                                                 ),
                                                 const SizedBox(width: 8),
                                                 Text(
-                                                  '$amount бонусов',
+                                                  '$amount TMT',
                                                   style: AppTheme.displayStyle(
                                                     fontSize: 14,
                                                     color: c.warning,
@@ -943,10 +943,12 @@ class _BonusesScreenState extends State<BonusesScreen> {
                                         )
                                       : null,
                                   trailing: Text(
-                                    isPositive ? '+$amount' : amount.toString(),
+                                    isPositive
+                                        ? '+$amount TMT'
+                                        : '$amount TMT',
                                     style: AppTheme.displayStyle(
                                       fontWeight: FontWeight.w800,
-                                      fontSize: 16,
+                                      fontSize: 15,
                                       color: opColor,
                                     ),
                                   ),

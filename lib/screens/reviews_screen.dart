@@ -30,6 +30,20 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
     return '$count отзывов';
   }
 
+  String _formatReplyDate(dynamic raw) {
+    DateTime? dt;
+    if (raw is Timestamp) {
+      dt = raw.toDate();
+    } else if (raw is DateTime) {
+      dt = raw;
+    }
+    if (dt == null) return '';
+    final d = dt.day.toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final y = dt.year.toString();
+    return '$d.$m.$y';
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
@@ -194,6 +208,11 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                       ((data['rating'] ?? 5) as num).toInt().clamp(1, 5);
                   final String deviceType =
                       (data['device_type'] ?? '').toString().trim();
+                  final String adminReply =
+                      (data['admin_reply'] ?? '').toString().trim();
+                  final String adminReplyDate =
+                      _formatReplyDate(data['admin_reply_at']);
+                  final bool isDark = context.isDarkMode;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -256,6 +275,65 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                             color: c.textPrimary,
                           ),
                         ),
+                        if (adminReply.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: c.accent.withOpacity(isDark ? 0.14 : 0.07),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: c.accent.withOpacity(0.32),
+                                width: 1,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.verified_rounded,
+                                      size: 16,
+                                      color: c.accentText,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Ответ M-Service',
+                                        style: AppTheme.displayStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: c.accentText,
+                                        ),
+                                      ),
+                                    ),
+                                    if (adminReplyDate.isNotEmpty) ...[
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        adminReplyDate,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: c.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  adminReply,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    height: 1.42,
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   );
